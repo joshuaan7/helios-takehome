@@ -1,0 +1,75 @@
+# How the system is put together
+
+Plain-English map of the modules, what each one hides, and who can reach what. Terms are from [GLOSSARY.md](../GLOSSARY.md).
+
+## The flow
+
+```
+ Lab ──writes──▶ [lab dropbox bucket]          Clinics ──send──▶ [orders / intake / EHR buckets]
+                       │                                                  │
+                  1. landing                                       2b. clinic ingest
+          (is the delivery complete?                       (split identifying details
+           pin exact object versions)                       from everything else)
+                       │                                         │                 │
+                  2a. ingest                                     ▼                 ▼
+          (one delivery, one transaction)              ┌─────────────────┐  patient registry
+                       │                               │ IDENTITY STORE  │  (patient ref +
+                       ▼                               │ encrypted name, │   clinic only)
+              ┌──────────────────┐   age at draw only  │ email, DOB,     │        │
+              │ ASSAY + RESULTS  │◀────────────────────│ free text       │        │
+              │ draws, samples,  │                     │ + audit log     │        │
+              │ measurements,    │◀───────────────────────────────────────────────┘
+              │ results          │                     └─────────────────┘
+              └──────────────────┘                       nobody below can reach this
+                │            ▲
+           reads│            │ writes new results only
+                ▼            │
+          3. model + scoring ──── [research bucket] (de-identified cohort, training only)
+                │
+                ▼
+          4. API (one clinic per request, rows filtered by the database)
+```
+
+## The modules
+
+Each module has a small interface and hides a lot. If you can describe it in one sentence, the interface is right.
+
+| Module | Its whole interface | What it hides |
+|---|---|---|
+| **landing** | `sweep()`: look at the dropbox once, hand each newly complete delivery to ingest, fail the ones past their deadline | Listing object versions, reading manifests, comparing SHA-256 in hex vs base64, the completeness rule, the deadline, recording the exact version of every object |
+| **ingest** | `ingest_delivery(pinned)`: all of it lands or none of it does | Parsing the 2,007-column file into one row per measurement, validation, the blank reason, the above-limit and saturation flags, transit and hemolysis, bulk loading |
+| **clinic ingest** | `ingest_clinic_files(pinned)` | Splitting identifying details off into the identity store, skipping questionnaires with no order, the unmatched list |
+| **identity store** | `register()`, `age_at_draw(patient, date)`, `reveal(patient, field, who, why)` | Encryption, the date-of-birth rule (ADR 0001, its only home), the audit log |
+| **model** | `train(cohort) → model`, `model.predict(draw) → age + 80% interval` | Features, blank handling, the honest split, interval calibration, saving the model under its own fingerprint |
+| **scoring** | `score(model_version)`: give every draw without a result for that version one; never touch existing ones | Comparability from the reference materials, low-confidence rules, percentiles against a fixed cohort version, result IDs. The age-v2 backfill is just `score("age-v2")` |
+| **api** | Two GETs: a patient's report, a single result | Turning a clinic key into a clinic, the 404 that looks the same for "not yours" and "doesn't exist" |
+
+One command (`python -m helios demo`) runs it all: start the services, land the data, sweep until the deliveries settle, train v1, score, train v2, backfill, serve.
+
+## The identity wall: enforced by the system, not by care
+
+The brief: the model and analytics code "cannot reach identifying details at all", "because of how the system is built". Three layers, each enough on its own:
+
+1. **The database refuses.** The identity data sits in its own schema. The database user the model, scoring and API run as has no permission on that schema, so a query fails with "permission denied" however the code is written. A test logs in as that user and proves it.
+2. **The data is ciphertext.** Names, emails, dates of birth and free text are encrypted before they reach the database. The key lives in a local key service the model never gets, so even a full database dump shows nothing readable. It stands in for AWS KMS, and each patient gets their own key, so deleting that key erases the patient everywhere at once, backups included (crypto-shredding).
+3. **The model never needs it.** Ingest asks the identity store for age at draw once and stores that number on the draw. Age is the only thing that crosses the wall, never the date of birth.
+
+**Free text can't leak by accident:** identifying values are wrapped from the moment they're parsed in a type that prints as `<redacted>`. A stray log line or an exception message shows the wrapper, not the phone number.
+
+**Every read is recorded:** `reveal()` is the only way to read an identifying detail. It writes who, what, when and why to an audit log in the same transaction. The log accepts new rows only: updates and deletes are revoked and blocked by a trigger.
+
+## Clinic isolation, below the endpoint
+
+Each request carries a clinic key. The API opens a database transaction as a user that has row-level security on every patient-scoped table, and tells the database which clinic this is. The database then shows only that clinic's rows, whatever query an endpoint runs. A buggy endpoint that forgets to filter by clinic still sees only its own clinic's patients, which is the brief's "one buggy endpoint shouldn't be enough". Another clinic's patient and a patient that doesn't exist both come back as nothing, so both get the same 404.
+
+## The lab's access
+
+The lab can put new objects under its own folder and nothing else: no reading, listing, deleting or overwriting. Versioning keeps every object, so even an overwrite can't destroy what landed. Our pipeline reads with a separate read-only user. Locally the MinIO policy shows this; in production it's an S3 bucket policy, plus Object Lock.
+
+## Seams, honestly counted
+
+A seam is only real when two things plug into it. The **key service** has one today (the local file) and AWS KMS in production, so it's a small class, not a framework. Storage and the database get no wrapper layer: tests run against the real MinIO and Postgres, and the code takes its clients as arguments, so tests can point them anywhere.
+
+## What changes at 600 million rows a year
+
+Designed in the storage step, written up in DESIGN.md: partitioning the measurement table, the index for each of the two required queries, bulk loading, and the measured write rate.
