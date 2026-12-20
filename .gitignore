@@ -5,3 +5,6 @@ __pycache__/
 *.pyc
 .venv/
 .pytest_cache/
+
+# Local keys and S3 credentials, never committed
+.state/
