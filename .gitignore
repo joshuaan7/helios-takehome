@@ -1,0 +1,7 @@
+# The brief is Helios's document; reviewers already have it
+data/Helios-Founding-Engineer-Take-Home.pdf
+
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/

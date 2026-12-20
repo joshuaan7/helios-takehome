@@ -1,0 +1,28 @@
+{
+  "delivery_id": "D2",
+  "lab_id": "LAB-01",
+  "panel_version": 1,
+  "reagent_lot": "LOT-B",
+  "plate_ids": [
+    "P2-A",
+    "P2-B"
+  ],
+  "run_date": "2026-06-24",
+  "files": [
+    {
+      "key": "analytes.csv",
+      "bytes": 106718,
+      "sha256": "519b529a8371856cc9d36099d85f03f257e2f2b9ec5eee98d5394d8820738c41"
+    },
+    {
+      "key": "results.csv",
+      "bytes": 1054447,
+      "sha256": "78ff193524f04df321b08d8806ff9121ec3543d347ae5bc1b11614ac97fc87d3"
+    },
+    {
+      "key": "samples.csv",
+      "bytes": 5375,
+      "sha256": "287590cc1140d4c8645ed93703eae9ab1614b7526a20e1a13dd63e4accc4c97a"
+    }
+  ]
+}
