@@ -1,0 +1,3 @@
+# The lab files are checked against SHA-256 fingerprints in each manifest.
+# Git must never rewrite their line endings, or every delivery fails its check.
+data/** binary
