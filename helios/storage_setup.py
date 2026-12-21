@@ -4,6 +4,7 @@ Each party gets its own S3 key with only the permissions its job needs. The poli
 real AWS IAM JSON, enforced by the local S3 stand-in, so they are what production would use.
 """
 import json
+import urllib.request
 
 import boto3
 from botocore.config import Config
@@ -57,11 +58,11 @@ def credentials():
 
 
 def _works(key):
-    try:
-        _client("s3", key).list_buckets()
-        return True
-    except ClientError:
-        return False
+    """Whether the S3 stand-in still knows this key. It keeps users in memory, so a restart
+    forgets them. Asked through moto's own state endpoint: an S3 call here would spend one of
+    the three unsigned calls setup needs, and would succeed whether or not the key exists."""
+    state = json.loads(urllib.request.urlopen(f"{config.S3_ENDPOINT}/moto-api/data.json").read())
+    return any(k["access_key_id"] == key["id"] for k in state.get("iam", {}).get("AccessKey", []))
 
 
 def setup():

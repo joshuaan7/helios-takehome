@@ -9,8 +9,12 @@ SQL_DIR = config.ROOT / "db"
 
 
 def connect(user="ingest", **kwargs):
-    """Connect as one of config.PG_USERS. The user decides what the connection may touch."""
+    """Connect as one of config.PG_USERS. The user decides what the connection may touch.
+
+    Autocommit, so each `with conn.transaction():` is its own real transaction (outside
+    autocommit, psycopg nests them as savepoints inside one long transaction)."""
     name, password = config.PG_USERS[user]
+    kwargs.setdefault("autocommit", True)
     return psycopg.connect(host=config.PG_HOST, port=config.PG_PORT, dbname=config.PG_DB,
                            user=name, password=password, **kwargs)
 
