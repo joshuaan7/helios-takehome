@@ -30,7 +30,7 @@ key() { grep -o "\"$1\": *\"[^\"]*\"" .state/clinic-keys.json | cut -d'"' -f4; }
 | 6 | `curl -H "X-Clinic-Key: $(key C-014)" "localhost:8000/patients/PT-1014/report?model=age-v2"` | **v2 beside v1.** Same draws, its own result IDs; every v1 result unchanged |
 | 7 | `docker compose exec app python -m helios check` | **Who can reach what.** The model and API database users get "permission denied" on identity data |
 
-Opening `http://localhost:8000/` in a browser gives 404 on purpose: there is no UI, every request needs a clinic key in a header, and the API's self-describing docs page is turned off. On Windows PowerShell, type `curl.exe` (plain `curl` is a different command) and read a key with `(Get-Content .state/clinic-keys.json | ConvertFrom-Json).'C-014'`.
+`http://localhost:8000/` gives 404 on purpose: there is no UI, every request needs a clinic key, and the docs page is off. On Windows PowerShell, type `curl.exe` (plain `curl` is a different command) and read a key with `(Get-Content .state/clinic-keys.json | ConvertFrom-Json).'C-014'`.
 
 On the host (Python 3.11, `pip install -r requirements.txt`, with `docker compose up -d postgres s3`):
 
@@ -109,12 +109,21 @@ The map of modules, the identity wall and clinic isolation are in [docs/architec
 |---|---|
 | Model, scoring or API code reading identifying details | They run as database users with no permission on the identity schema (a test logs in as each one). The values are ciphertext anyway, with per-patient keys from a key service they never get. Only age at draw crosses the wall, computed once at ingest |
 | Free text leaking into logs, errors or responses | Identifying values are wrapped from parsing in a type that prints `<redacted>`. Failure reasons name files, columns and counts, never values; any other crash records only the error's type. The brief's PHI test checks stdout, stderr and log files after a full run |
-| An unrecorded read | No user can read identity tables directly, not even ingest. The only door is one database function that returns one field's encrypted values and writes who, what, when and why to the audit log in the same step. The raw clinic files hold identifying details too, so each read of one is also recorded (who, which file version, when, why) before it happens, and each version is read once, not on every sweep. Both logs are insert-only (updates and deletes revoked and blocked by a trigger), in their own schema that rebuilds never drop |
+| An unrecorded read | No user can read identity tables directly, not even ingest. The only door is one database function that returns one field's encrypted values and logs who, what, when and why in the same step. Each read of a raw clinic file is logged too, before it happens, once per file version. Both logs are insert-only (grants and a trigger), in a schema rebuilds never drop |
 | One clinic seeing another's patients, even through a buggy endpoint | Row-level security tied to the clinic's **secret key**, not a clinic ID: the database hashes the key and filters every row. A query with no clinic filter still sees one clinic, and buggy code can't claim another clinic without its secret. Another clinic's patient and a made-up one get the same 404, byte for byte |
 | The lab doing more than delivering | Its key can only put new objects under `LAB-01/`: no reading, listing, deleting. Versioning keeps the original if it overwrites. Our pipeline reads with a separate key that can change nothing |
 | Holding data no clinic sent us | Questionnaires with no order (PT-1300, PT-1301) are not copied in; a list shows only that they are waiting |
 
-**Before real patient data:** a real key service (AWS KMS) with a key policy that denies the database's administrators decrypt rights, closing today's gap that a database admin can read ciphertext (never plaintext); a dedicated identity store such as HealthLake behind the same three functions (ADR 0003); OAuth client credentials or mutual TLS instead of a header key, with rate limiting; S3 Object Lock and a bucket policy limited to the lab's network; the audit log hash-chained and copied to write-once storage; alerting on failed deliveries and on unusual reads; a deletion-request command (per-patient keys already make it a key deletion: crypto-shredding reaches backups too); a lifecycle rule that purges unmatched intake after a set window; and business associate agreements with the lab and the cloud provider.
+**Before real patient data:**
+- **First: each job with only its own credentials.** Locally one process runs ingest, scoring and the API with every database password, the master key and the read-everything S3 key, so model code *could* log in as ingest: the wall holds per login (tested), not per process. Production gives each job its own secret, and only ingest's role may decrypt.
+- AWS KMS, with a key policy that denies database admins decrypt rights (today an admin can read ciphertext, never plaintext).
+- A dedicated identity store such as HealthLake, behind the same functions (ADR 0003).
+- OAuth client credentials or mutual TLS instead of a header key, with rate limiting.
+- S3 Object Lock, and a bucket policy limited to the lab's network.
+- The audit logs hash-chained and copied to write-once storage, so even a database admin can't alter them unseen.
+- Alerting on failed deliveries and unusual reads (today a failure is recorded with its reason and shown by `status`; nothing pages anyone).
+- A deletion-request command (per-patient keys already make it a key deletion, and crypto-shredding reaches backups too), and purging unmatched intake after a set window.
+- Business associate agreements with the lab and the cloud provider.
 
 ### 2. Date of birth: the order wins
 
@@ -124,16 +133,23 @@ Why the order: every patient has one; it is an exact date; it is the test requis
 
 ### 3. Noticing a delivery, deciding it is complete, and what we'd ask the lab
 
-**Noticing:** a sweep lists the bucket's object versions every few seconds. Nobody at Helios does anything. Production would add S3 event notifications for speed and keep the sweep as the safety net, since notifications can be lost.
+**Noticing:** a sweep lists the bucket's object versions every few seconds; nobody at Helios does anything. Production would add S3 event notifications for speed and keep the sweep as the safety net, since notifications can be lost.
 
-**Complete** means the newest manifest and every file it lists have arrived, each matching its declared size and SHA-256 (the manifest's hex compared to the checksum S3 stored at upload). Then it lands at once, pinned to the first matching version of each file, so D1's byte-identical second upload changes nothing, and D2 overtaking D1 doesn't matter. A file that doesn't match its fingerprint fails the delivery at once. An incomplete delivery waits and fails after a **quiet period** (no new file for 2 hours; 20 seconds in the demo), so a slow delivery still making progress isn't failed and a silent one is caught within hours. D3 fails as "samples.csv declared in the manifest, not arrived". Failed is not final: if the file turns up, the next sweep lands it (the demo keeps sweeping while it serves the API). A delivery ingest rejects fails once, in a rolled-back transaction, and is never retried with the same files. One that names a patient with no order yet waits under the same quiet period, and is tried again only when its own files or a clinic file change, never on every sweep. A landed delivery is final: if the lab later uploads a file into it that differs from what landed (a correction, say), it is never applied, because results are records, but the delivery's status names the file for a person to act on, so a correction is never silently ignored either. `python -m helios status` shows every delivery and why.
+**Complete** means the newest manifest and every file it lists have arrived, each matching its declared size and SHA-256 (the manifest's hex compared to the checksum S3 stored at upload). Then:
+- **It lands at once,** pinned to the first matching version of each file, so D1's byte-identical second upload changes nothing and D2 overtaking D1 doesn't matter.
+- **A file that doesn't match** its fingerprint fails the delivery at once.
+- **An incomplete delivery waits,** then fails after a quiet period with no new file (2 hours; 20 seconds in the demo): a slow delivery still arriving isn't failed, and a silent one is caught within hours. D3 fails as "samples.csv declared in the manifest, not arrived". Failed isn't final: if the file turns up, the next sweep lands it.
+- **A delivery ingest rejects** fails once, in a rolled-back transaction, and is never retried with the same files. One naming a patient with no order yet waits, and is retried only when its own files or a clinic file change.
+- **A landed delivery is final.** A later, different upload into it (a correction, say) is never applied, because results are records, but the delivery's status names the file for a person to act on.
+
+`python -m helios status` shows every delivery and why.
 
 **What we'd ask the lab:**
-1. **Sign the manifest**, with a key separate from their upload credentials. This is the ask that matters most: the manifest's sizes and SHA-256s are written by whoever uploads it, so today anyone holding the lab's upload key could make a delivery that looks complete and correct, naming real patient references, or slip a newer manifest and altered files into a delivery still arriving. Signing makes upload access alone not enough to create a delivery.
+1. **Sign the manifest**, with a key separate from their upload credentials. This matters most: the manifest's sizes and SHA-256s are written by whoever uploads it, so today anyone holding the lab's upload key could make a delivery that looks complete and correct. Signing makes upload access alone not enough.
 2. **Write a completion marker last**, so "complete" is the lab's statement rather than our inference.
 3. **Their specimen acceptance limits** for transit time and hemolysis. Ours (48 hours, index 0.5) are placeholders: CLIA makes each lab set its own (42 CFR 493.1242(a)).
 
-**If they say no:** the completeness rule already needs none of these. Without signing, authorship rests on the lab's write-only key, which alone can write under `LAB-01/`, and on versioning, so nothing they wrote can be lost; the manifest is a checksum list, not a proof. So we would protect that key harder instead: short-lived credentials, uploads only from the lab's network, and an alert on any delivery we didn't expect. A forged delivery still can't read anything, and a sample naming a patient with no order waits and then fails. Without a marker, the manifest plus fingerprints plus the quiet period decide. Without their limits, we keep ours, documented, and mark low confidence generously: the two bad samples sit far beyond them (4 days, 0.85) and normal ones far below (at most 1.5 days, 0.26).
+**If they say no:** completeness already needs none of these. Without signing, we protect the upload key harder: short-lived credentials, uploads only from the lab's network, and an alert on any delivery we didn't expect. A forged delivery still can't read anything, versioning means nothing the lab wrote can be lost, and a sample naming a patient with no order waits and then fails. Without a marker, the manifest, fingerprints and quiet period decide. Without their limits, we keep ours, documented: the two bad samples sit far beyond them (4 days, 0.85) and normal ones far below (at most 1.5 days, 0.26).
 
 ## What I cut, and why
 
@@ -141,19 +157,13 @@ Why the order: every patient has one; it is an exact date; it is the test requis
 |---|---|
 | A re-run policy beyond "the first passing well" | D3, the re-run, never landed (it is the truncated delivery), so there was nothing to test a policy against |
 | Comparing anything but consecutive draws | Small steps that each count as no change could add up to one between first and latest. Easy to add; the report's shape allows it |
-| Real QC limits | Placeholders until the lab gives its own (note 3) |
-| Manifest signing, completion marker | Need the lab (note 3) |
-| Alerting | A failed delivery is recorded with its reason and shown by `status`; nothing pages anyone |
-| AWS KMS and HealthLake | No cloud account allowed. A local key service stands in for KMS (one small class, the only seam); the identity store is a schema behind one module (ADR 0003) |
-| Audit log hash chaining | Insert-only by grants and a trigger; a database admin could still alter it, which chaining plus write-once storage would expose |
+| Real QC limits, manifest signing, a completion marker | Need the lab (note 3); our limits are placeholders |
+| The production security list (KMS, HealthLake, OAuth, separate credentials per job, hash-chained audit logs, alerting) | No cloud account allowed, and auth isn't evaluated. Local stand-ins: a key service in one small class for KMS, a schema behind one module for HealthLake (ADR 0003), a hashed per-clinic key for OAuth. The full list is in note 1, under "Before real patient data" |
 | S3 event notifications | A polling sweep every few seconds; production keeps it as the safety net |
-| OAuth, mutual TLS, rate limiting | Not evaluated; a hashed per-clinic key stands in |
-| Each job holding only its own credentials | Locally, ingest, scoring and the API run in one process that holds every database password, the local key service's master key and the read-everything S3 key, so model code *could* log in as ingest. The database wall holds per login (the model's and API's users can't reach identity data, tested), but separating the credentials is the production half: each job runs as its own service with only its own secret (a secrets manager, an IAM role), and only ingest's role may call the key service to decrypt. The first thing I'd change |
 | Bounce to sender for unmatched questionnaires | The questionnaire file names no clinic. The has-an-order check is one function, so production can run it at upload |
-| A command for a named person to read identity data, and a deletion-request command | Designed for (one more database user with the same single audited grant; per-patient keys make deletion a key deletion) but not built. Today only ingest reads identity data, to compute age at draw. A deletion request comes through the clinic (we are its business associate); identity goes at once by deleting the patient's key, while lab records stay for their retention period (CLIA, 42 CFR 493.1105), keyed by a reference that then leads nowhere |
-| Expiring raw clinic files | `orders.csv` and the questionnaire keep every patient's name in readable text, and one row of a shared file can't be crypto-shredded, so today a deletion can't reach them. Expiring them after ingest would fix that but break the brief's "every derived table rebuilds from the bucket": the identity store is rebuilt from them. Production would rebuild identity from the vault's own backups and expire the raw files; locally, moto stores lifecycle rules but never runs them |
+| A deletion-request command, and one for a named person to read identity data | Designed, not built (one more database user with the same audited grant). A deletion comes through the clinic, since we are its business associate: deleting the patient's key erases identity at once, while lab records stay for their retention period (CLIA, 42 CFR 493.1105) under a reference that then leads nowhere |
+| Expiring raw clinic files | `orders.csv` and the questionnaire keep names in readable text, and one row of a shared file can't be crypto-shredded, so a deletion can't reach them. Expiring them would break the brief's "every derived table rebuilds from the bucket", since identity is rebuilt from them; production would rebuild identity from the vault's own backups instead |
 | Applying a lab correction | A changed file under a landed delivery is reported, never applied. Applying it would mean a corrected result that points back to the original, which is kept, as lab rules require for corrected reports (CLIA, 42 CFR 493.1291(k)), and an agreement with the lab on how corrections are sent |
-| MinIO | No longer published; moto instead (above) |
 
 ## How I used AI tools
 
@@ -166,9 +176,9 @@ Generating a subsystem in ten minutes is only safe if something other than the g
 - **The validation split.** Claude first recommended locking away 20% of participants. Asked for the standard, it found that guidance prefers resampling at this size; switched to nested grouped cross-validation.
 - **A test that passed for the wrong reason.** The truncated-delivery test still passed with landing's completeness check removed, because ingest also failed the delivery. It now checks the reason.
 - **The audit log in a rebuilt schema.** Claude's first version put it where "rebuild every derived table" would wipe it. It moved to its own schema, with a test.
-- **Wrong facts about unmatched questionnaires,** a first-pass date-of-birth count that missed PT-1027, a scale test whose "random" months all landed in 3 of 24 partitions, and two wrong claims about how Q_A and Q_B grow (the measured plans showed otherwise): each caught on review and fixed.
-- **Claude's own gaps found by the architecture review:** Q_A returned no results, a product rule was written twice, and Q_B never used the index designed for it. All six findings fixed.
-- **Found by a final code review** (one reviewer against the brief, one against our own documents): a delivery waiting on an order was re-ingested every 5 seconds forever; results didn't record the rules they were scored under; a draw recorded a random version of a clinic file; a "never changes" result carried a draw number that can shift; and the docs described an audit command and a training step that don't exist. All fixed, the code ones with a test that fails without the fix.
+- **Wrong facts caught on review:** about unmatched questionnaires, a date-of-birth count that missed PT-1027, a scale test whose "random" months landed in 3 of 24 partitions, and two claims about how Q_A and Q_B grow that the measured plans disproved.
+- **An architecture review** found Q_A returned no results, a product rule written twice, and Q_B not using its index.
+- **A final code review** (against the brief and our own documents) found, among others, a delivery waiting on an order re-ingested every 5 seconds, results not recording the rules they were scored under, and raw clinic files re-read on every sweep with no record. All fixed; each code fix has a test that fails without it.
 
 ## Report payloads (age-v1)
 
