@@ -1,3 +1,6 @@
 # The lab files are checked against SHA-256 fingerprints in each manifest.
 # Git must never rewrite their line endings, or every delivery fails its check.
 data/** binary
+
+# Model files are fingerprinted: results record their SHA-256, so they must stay byte-exact
+models/** binary

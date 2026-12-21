@@ -1,4 +1,4 @@
-# Handoff: Helios take-home (written 2026-12-20 22:07 EST)
+# Handoff: Helios take-home (updated 2026-12-20 after step 3)
 
 Read this first in a new session, then `notes/build-plan.md`, `docs/architecture.md`, `GLOSSARY.md`, `docs/adr/`, `notes/small-decisions.md`. The brief is `data/Helios-Founding-Engineer-Take-Home.pdf` (gitignored, present locally) and `data/DATA.md`.
 
@@ -14,7 +14,7 @@ Read this first in a new session, then `notes/build-plan.md`, `docs/architecture
 
 - Repo: `C:/Users/joshu/helios-takehome`. Windows; use the Bash tool. Docker CLI isn't on PATH in this VS Code session: `export PATH="/c/Users/joshu/AppData/Local/Programs/DockerDesktop/resources/bin:$PATH"`.
 - Services: `docker compose up -d postgres s3` (Postgres 17 on 5432, moto on 5000). If containers were stopped, start them. If S3 setup errors with an invalid token, `docker compose restart s3`.
-- Tests: `python -m pytest -q tests/` (22 pass, ~40s). Host Python 3.11 has all requirements.
+- Tests: `python -m pytest -q tests/` (36 pass, ~50s). Host Python 3.11 has all requirements.
 - Run: `HELIOS_LAND_GAP=0 HELIOS_QUIET_SECONDS=2 python -m helios pipeline` (fast), `python -m helios status`, `python -m helios rebuild`. `docker compose up --build` is the one documented command (currently runs the pipeline and exits; from step 4 it should stay up serving the API).
 - Scratch scripts from the first analysis are in the old session's scratchpad (not needed).
 
@@ -26,16 +26,20 @@ Read this first in a new session, then `notes/build-plan.md`, `docs/architecture
 - Verified against independent counts: D1 1,246 above ULOD, 635 saturated, 41.3% pgML blank in passing wells; PT-1009 D2 failed well; age unconfirmed exactly PT-1000/1003/1004/1007; 120 draws, 75 patients.
 - Required tests 1 to 3 written and each proven by mutation. Test 4 (clinic isolation) is step 4.
 
-## Next: step 3, the age model (brief budget 90 min)
+## Done: step 3 (age model), 2026-12-20 22:11 to ~22:42
 
-Facts from the first analysis (quick throwaway model, to be redone properly):
-- Cohort: `research/cohort_results.csv`, 834 draws, 400 participants (1 to 3 draws each), ages 25 to 80, all LOT-A, 10 plates T01 to T10, pgML 41% blank. Read it with the **research** S3 key only.
-- ElasticNet on arcsinh(SIG), standardized: MAE ~3.2 y on a participant-grouped split vs ~1.8 y on a leaky row split. This contrast is the honest-validation story. Blank-pgML rate correlates -0.58 with age (blanks are informative), so SIG (always present) is the input; show that evidence.
-- Reference materials (16 per plate, `RM-LOT7-xx`): predicted age vs D1 is about +6.1 y on **P2-A**, -0.4 y on P2-B, ~0 on D1 and D3 plates. Of 45 repeat patients, 25 show raw gap change ≥ 3 y: 22 via P2-A (not comparable), 3 via P2-B (the three real changes). **PT-1014** (P1-A to P2-B) changed; **PT-1026** (P1-B to P2-A) not comparable. Deliverable: both report payloads from age-v1 pasted in the README.
+- `helios/model.py`: ElasticNet on arcsinh(SIG), standardized; alpha picked by grouped CV from [0.25, 0.5, 1, 2] (1.0 wins). **Nested grouped CV (5x5): MAE 2.86 y, folds 2.63 to 3.28; 80% split-conformal interval covers 81%** (71% at ages 70-80, v1's weak spot). Leaky row split at alpha 0.05 says 1.73 y vs 3.47 y honest. Blank evidence: SIG 2.87, pgML LLOD/2 fill 3.24, fill 1 pg/mL 3.49, never-blank analytes only 4.30; blank rate vs age r = -0.58. All in `models/age-v1.json` under `validation`.
+- `models/age-v1.json`, `models/age-v2.json`: frozen, trained at ddf499c, `models/** binary` in .gitattributes; `train` refuses to overwrite. Recipes in `model.VERSIONS`. v2 = age-bias correction (de Lange & Cole 2020): same 2.86 y, gap-age correlation -0.44 to -0.02, moves patients up to 3.4 y.
+- `helios/scoring.py` (`score(conn, version)`), `helios/report.py` (`patient_report`, `compare`), `db/40_results.sql` (results.model, plate_offset, result, result_input; never-change triggers even for the owner; deferred check that every result has inputs). Result IDs are fingerprints of content, so `rebuild` reproduces all 240 results exactly (checked by hash).
+- Plate offsets (v1): P1-A +0.09, P1-B -0.09, P2-A +6.08, P2-B -0.29. Changes: exactly PT-1014 (+6.3 y, offset diff 0.38), PT-1020, PT-1043; PT-1026 not comparable (6.17 y apart). Low confidence: 30 P2-A results + PT-1046 (P1-B) + PT-1102 (P2-B). Backfill v2: 120 results in ~0.57 s.
+- Tests: `tests/test_results.py` (5 agreed; each mutation-checked). 36 pass in ~50 s.
+- Prototype of the v2 candidates is on branch `prototype/age-v2-candidates` (not main).
+- Decisions 14 to 20 in small-decisions.md; override 6 in ai-overrides.md.
+- Commands: `python -m helios train <v>`, `python -m helios backfill <v>`; `pipeline`/`demo` score age-v1 as deliveries land, then backfill age-v2. `status` shows result counts.
 
-To build (see brief Step 3): `results` schema (insert only, never updated; each result records model version, cohort version, and input source objects; a result with no inputs is impossible), age-v1 with an 80% interval justified on held-out data, gap percentile against a frozen cohort version, comparability per plate from reference materials (1.5 y rule; change counts only if gap moves ≥ 3 y between comparable draws), low confidence for hemolysed or slow-transit samples (PT-1046 D1, PT-1102 D2: 4 days transit, hemolysis 0.85) and for plates > 1.5 y from D1, "not measurable" for PT-1009's failed well. Then age-v2 (one defensible change, chosen by Joshua with the prototype skill) and a timed backfill that never touches v1. Decision for Joshua: what v2 changes.
+## Next: step 4, the API (brief budget 20 min)
 
-Then step 4 (API, test 4, RLS keyed on clinic, same 404 for "not yours" and "doesn't exist", units and cohort versions on every number), step 5 (README, DESIGN.md: consider measuring Q_A/Q_B at 50M synthetic rows as the basis for p95), step 6 (code-review, grilling, mock interview on deletion requests, migrations under load, the lab's bucket).
+Two GETs (patient report, single result with provenance back to source objects via results.result_input -> assay.source_object, plus draw.age_sources and the model's cohort object), clinic key in a header, RLS keyed on clinic on patient-scoped tables (assay.draw, assay.sample?, results.result have clinic_id or reach it), same 404 for "not yours" and "doesn't exist", test 4. Joshua decides payload shape: `report.patient_report` is the draft (verdict + both plate offsets + difference; age_gap_change is null when not comparable). Then regenerate the PT-1014 and PT-1026 age-v1 payloads for the README. DESIGN.md Q1 has a real case: v2 moves ages up to 3.4 y.
 
 ## Open items to mention in the README
 
