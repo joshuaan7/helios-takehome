@@ -2,7 +2,7 @@
 
 A thin slice from the lab's bucket to a clinic's API. Deliveries land on their own, are checked complete, are stored once, are scored by a frozen age model, and are served to the clinic that ordered them and to no one else.
 
-**Time spent:** about 6.5 hours, including a final code review and rehearsal, logged in [notes/time-log.md](notes/time-log.md).
+**Time spent:** about 4.5 hours of work, including a final code review and rehearsal. [notes/time-log.md](notes/time-log.md) logs 6.5 hours from start to stop, which includes breaks I didn't log separately.
 
 ## Run it
 

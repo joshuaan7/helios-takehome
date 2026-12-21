@@ -13,4 +13,4 @@ Times are EST. Claude adds an entry whenever Joshua says he's starting, stopping
 | 2026-12-21 | 11:03 | 11:23 | 20 | Demo prep: verified `docker compose up --build` end to end after the day's changes, tested every demo command, wrote notes/DEMO.md (local) |
 | 2026-12-21 | 15:51 | 17:02 | 71 | Back from a break (11:23 to 15:51): demo cheat sheet moved to PowerShell, a paced demo script (local); final check against the brief by a reviewer; fixes it found (raw clinic file reads logged and done once per version, the demo keeps sweeping, wording); 50 tests; demo re-verified |
 
-**Total so far:** 393 minutes (6h33m)
+**Total logged:** 393 minutes (6h33m) from start to stop, but some breaks inside those rows weren't called out at the time. **Working time, Joshua's own estimate: about 4.5 hours.**
