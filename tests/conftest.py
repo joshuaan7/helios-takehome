@@ -45,3 +45,13 @@ def lab(fresh):
 def conn(fresh):
     with db.connect("ingest") as c:
         yield c
+
+
+@pytest.fixture
+def clinic(fresh):
+    """Upload the clinic files the way land.py does (orders, questionnaire, EHR)."""
+    s3 = storage_setup.s3("fixture")
+    for folder, bucket in (("clinic-orders", "orders"), ("intake", "intake"), ("ehr", "ehr")):
+        for path in sorted((config.DATA / folder).iterdir()):
+            s3.put_object(Bucket=config.BUCKETS[bucket], Key=path.name, Body=path.read_bytes(),
+                          ChecksumAlgorithm="SHA256")

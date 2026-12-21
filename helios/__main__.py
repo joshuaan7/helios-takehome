@@ -1,8 +1,11 @@
 """Command line: python -m helios <command>
 
-  demo    everything, from empty storage to a running API (what docker compose up runs)
-  setup   buckets, keys and database schema only
-  check   show what each database user can and cannot reach
+  demo      everything, from empty storage to a running API (what docker compose up runs)
+  pipeline  set up, land the fixture data and ingest it, then stop
+  status    every delivery and why any failed: where a person looks first
+  rebuild   drop every derived table and rebuild it from the buckets
+  setup     buckets, keys and database schema only
+  check     show what each database user can and cannot reach
 """
 import argparse
 import logging
@@ -11,7 +14,7 @@ import subprocess
 import sys
 from datetime import timedelta
 
-from helios import config, db, landing, storage_setup
+from helios import config, db, landing, pipeline, storage_setup
 
 log = logging.getLogger("helios")
 
@@ -31,6 +34,14 @@ def check():
         log.info("%-6s identity schema: %s", user, "allowed" if allowed else "PERMISSION DENIED")
 
 
+def status():
+    with db.connect("ingest") as conn:
+        for d in landing.deliveries(conn):
+            print(f"{d.lab_id}/{d.delivery_id}: {d.state}" + (f"  ({d.reason})" if d.reason else ""))
+        unmatched = conn.execute("SELECT count(*) FROM assay.unmatched_intake").fetchone()[0]
+        print(f"questionnaires waiting for an order: {unmatched}")
+
+
 def start_landing_fixture(gap):
     """Start Helios's land.py, unchanged, in the background: it plays the lab, the clinics and
     the research team. The pipeline picks deliveries up while it is still writing."""
@@ -40,32 +51,38 @@ def start_landing_fixture(gap):
                             stdout=subprocess.DEVNULL)
 
 
-def ingest_placeholder(pinned, conn):
-    log.info("would ingest %s (step 2)", pinned.delivery_id)
-
-
-def demo():
+def run_pipeline():
     setup()
     storage_setup.empty_buckets()
     check()
     lab = start_landing_fixture(gap=float(os.environ.get("HELIOS_LAND_GAP", "0.2")))
-    quiet = timedelta(seconds=int(os.environ.get("HELIOS_QUIET_SECONDS", "20")))
-    log.info("land.py is writing; watching the lab's bucket (an incomplete delivery fails after %s of quiet)", quiet)
+    quiet = timedelta(seconds=float(os.environ.get("HELIOS_QUIET_SECONDS", "20")))
+    log.info("land.py is writing; watching the buckets (an incomplete delivery fails after %s of quiet)", quiet)
 
     def settled(states):
         return lab.poll() is not None and states and "waiting" not in states
 
+    pipeline.watch(quiet=quiet, every=2, stop=settled)
+    status()
+
+
+def rebuild():
+    db.rebuild()
     with db.connect("ingest") as conn:
-        landing.watch(storage_setup.s3("pipeline"), conn, ingest_placeholder, quiet=quiet, every=2, stop=settled)
-        for d in landing.deliveries(conn):
-            log.info("delivery %s: %s%s", d.delivery_id, d.state, f" ({d.reason})" if d.reason else "")
+        pipeline.sweep_once(conn)
+    status()
+
+
+def demo():
+    run_pipeline()
 
 
 def main():
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    pipeline.setup_logging()
     parser = argparse.ArgumentParser(prog="python -m helios")
-    parser.add_argument("command", choices=["demo", "setup", "check"])
-    {"demo": demo, "setup": setup, "check": check}[parser.parse_args().command]()
+    parser.add_argument("command", choices=["demo", "pipeline", "status", "rebuild", "setup", "check"])
+    {"demo": demo, "pipeline": run_pipeline, "status": status, "rebuild": rebuild, "setup": setup, "check": check}[
+        parser.parse_args().command]()
 
 
 if __name__ == "__main__":

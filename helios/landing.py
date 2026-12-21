@@ -25,6 +25,11 @@ class DeliveryRejected(Exception):
     words it without any patient data: counts, column names and file names only."""
 
 
+class DeliveryNotReady(Exception):
+    """Raised by ingest when the delivery is fine but something it depends on hasn't arrived,
+    such as the order for a patient. The delivery keeps waiting; the quiet period still applies."""
+
+
 @dataclass(frozen=True)
 class ObjectVersion:
     key: str
@@ -156,6 +161,10 @@ def sweep(s3, conn, now, on_complete, quiet=QUIET_PERIOD):
             try:
                 _land(conn, pinned, last_object_at, now, on_complete)
                 log.info("delivery %s/%s landed", lab_id, delivery_id)
+            except DeliveryNotReady as e:
+                with conn.transaction():
+                    state = "failed" if now - last_object_at > quiet else "waiting"
+                    _record(conn, lab_id, delivery_id, state, f"not ready: {e}", last_object_at, now)
             except Exception as e:
                 # Rolled back, so nothing half-landed. Only our own rejection messages are
                 # shown: any other error's message could quote a row of the data.
@@ -197,3 +206,11 @@ def watch(s3, conn, on_complete, quiet=QUIET_PERIOD, every=5, stop=lambda states
         if stop([d.state for d in deliveries(conn)]):
             return
         time.sleep(every)
+
+
+def pinned(s3, conn, lab_id, delivery_id):
+    """A landed delivery, pinned to the exact versions it landed from."""
+    status = next(d for d in deliveries(conn) if (d.lab_id, d.delivery_id) == (lab_id, delivery_id))
+    m = status.objects["manifest.json"]
+    manifest = json.loads(s3.get_object(Bucket=BUCKET, Key=m.key, VersionId=m.version_id)["Body"].read())
+    return PinnedDelivery(lab_id, delivery_id, manifest, dict(status.objects))
