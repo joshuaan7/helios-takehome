@@ -56,7 +56,9 @@ The brief: the model and analytics code "cannot reach identifying details at all
 
 **Free text can't leak by accident:** identifying values are wrapped from the moment they're parsed in a type that prints as `<redacted>`. A stray log line or an exception message shows the wrapper, not the phone number.
 
-**Every read is recorded:** `reveal()` is the only way to read an identifying detail. It writes who, what, when and why to an audit log in the same transaction. The log accepts new rows only: updates and deletes are revoked and blocked by a trigger.
+**Every read is recorded, and there is no other door:** no database user can read the identity tables directly, not even ingest. The only way in is one database function that returns a single encrypted value and writes who, what, when and why to the audit log in the same step, so a read without an audit entry can't happen. Ingest calls it to compute age at draw; a named person calls it through a command that requires their name and a reason. What comes out is still encrypted, and only ingest and that command are given the key. The log accepts new rows only: updates and deletes are revoked and blocked by a trigger.
+
+**The honest gap:** a database administrator can bypass anything inside the database, but sees only encrypted text, because the key lives outside it. In AWS this closes with a KMS key policy that denies the database's administrators decrypt rights, and a logged break-glass procedure.
 
 ## Clinic isolation, below the endpoint
 
