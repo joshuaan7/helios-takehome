@@ -9,8 +9,7 @@ Two product rules decide what a change between draws means:
 
 Every number carries its unit, and every percentile its cohort version.
 """
-COMPARABLE_WITHIN = 1.5   # years between two plates' reference-material offsets
-CHANGE_AT_LEAST = 3.0     # years of age-gap change between comparable draws
+from helios.rules import CHANGE_AT_LEAST_YEARS as CHANGE_AT_LEAST, COMPARABLE_WITHIN_YEARS as COMPARABLE_WITHIN
 
 YEARS = "years"
 
@@ -21,7 +20,7 @@ def _years(value):
 
 def _result(row, draw_number):
     (result_id, drawn_at, status, chrono, bio, low, high, gap, percentile, cohort, plate, offset,
-     low_conf, reasons, unconfirmed, delivery) = row
+     low_conf, reasons, unconfirmed, delivery) = row[:16]
     measured = status == "measured"
     return {
         "result_id": result_id,
@@ -78,7 +77,7 @@ def patient_report(conn, patient_ref, model_version):
     rows = conn.execute("""
         SELECT r.result_id, d.drawn_at, r.status, r.chronological_age, r.biological_age, r.interval_low,
                r.interval_high, r.age_gap, r.gap_percentile, r.cohort_version, r.plate_id, r.plate_offset,
-               r.low_confidence, r.low_confidence_reasons, r.age_unconfirmed, s.delivery_id
+               r.low_confidence, r.low_confidence_reasons, r.age_unconfirmed, s.delivery_id, d.draw_number
         FROM results.result r
         JOIN assay.draw d USING (draw_key)
         JOIN assay.sample s USING (sample_key)
@@ -87,7 +86,7 @@ def patient_report(conn, patient_ref, model_version):
     """, (patient_ref, model_version)).fetchall()
     if not rows:
         return None
-    trajectory = [_result(row, n) for n, row in enumerate(rows, start=1)]
+    trajectory = [_result(row, row[16]) for row in rows]
     measured = [r for r in trajectory if r["status"] == "measured"]
     return {
         "patient_ref": patient_ref,
@@ -105,10 +104,7 @@ def single_result(conn, result_id):
         SELECT r.result_id, d.drawn_at, r.status, r.chronological_age, r.biological_age, r.interval_low,
                r.interval_high, r.age_gap, r.gap_percentile, r.cohort_version, r.plate_id, r.plate_offset,
                r.low_confidence, r.low_confidence_reasons, r.age_unconfirmed, s.delivery_id,
-               r.patient_ref, r.model_version, d.age_sources,
-               (SELECT count(*) FROM results.result r2 JOIN assay.draw d2 ON d2.draw_key = r2.draw_key
-                WHERE r2.patient_ref = r.patient_ref AND r2.model_version = r.model_version
-                  AND d2.drawn_at <= d.drawn_at),
+               r.patient_ref, r.model_version, d.age_sources, d.draw_number,
                m.artifact_sha256, m.code_version, m.held_out_mae, m.interval_coverage, m.cohort_bucket,
                m.cohort_key, m.cohort_object_version, m.cohort_sha256, o.baseline_delivery, o.materials
         FROM results.result r

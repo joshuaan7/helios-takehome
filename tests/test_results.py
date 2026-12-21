@@ -67,7 +67,7 @@ def test_the_v2_backfill_never_touches_a_v1_result(scored):
             WHERE r.model_version = 'age-v1' GROUP BY r.result_id ORDER BY r.result_id""").fetchall()
     before = v1()
 
-    added, seconds = scoring.score(scored, "age-v2")
+    added, seconds = scoring.score(scored, "age-v2", batch=7)   # many batches, as a real backfill would run
 
     assert v1() == before
     assert added == len(before) == 120          # every draw (PT-1009's failed well too), under its own version

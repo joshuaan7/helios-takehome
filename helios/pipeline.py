@@ -9,7 +9,7 @@ from helios import clinic_ingest, config, db, ingest, landing, scoring, storage_
 
 log = logging.getLogger(__name__)
 
-LIVE_MODEL = "age-v1"   # what every newly landed draw is scored with; others arrive by backfill
+from helios.rules import LIVE_MODEL   # what every newly landed draw is scored with; others arrive by backfill
 
 
 def setup_logging():

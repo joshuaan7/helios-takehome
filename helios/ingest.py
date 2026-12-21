@@ -141,14 +141,20 @@ def _draw(conn, s):
     age = vault.age_at_draw(conn, s["patient_ref"], drawn_at)
     sources = {k: v for k, v in conn.execute(
         "SELECT key, max(version_id) FROM assay.clinic_source GROUP BY key").fetchall()}
+    # Numbered by when it was drawn, not when it landed: D2 can land before D1. A draw that
+    # arrives late but was drawn earlier takes its place and shifts the later ones up.
+    conn.execute("UPDATE assay.draw SET draw_number = draw_number + 1 WHERE patient_ref = %s AND drawn_at > %s",
+                 (s["patient_ref"], drawn_at))
     return conn.execute("""
         INSERT INTO assay.draw (patient_ref, clinic_id, drawn_at, received_at, hemolysis_index,
-                                age_at_draw, age_unconfirmed, age_sources)
-        SELECT %s, clinic_id, %s, %s, %s, %s, %s, %s FROM assay.patient WHERE patient_ref = %s
+                                age_at_draw, age_unconfirmed, age_sources, draw_number)
+        SELECT %(p)s, clinic_id, %(at)s, %(received)s, %(hemolysis)s, %(age)s, %(unconfirmed)s, %(sources)s,
+               (SELECT count(*) + 1 FROM assay.draw WHERE patient_ref = %(p)s AND drawn_at < %(at)s)
+        FROM assay.patient WHERE patient_ref = %(p)s
         RETURNING draw_key
-    """, (s["patient_ref"], drawn_at, datetime.fromisoformat(s["received_datetime"]),
-          float(s["hemolysis_index"]), age.years, age.unconfirmed, json.dumps(sources, sort_keys=True),
-          s["patient_ref"])).fetchone()[0]
+    """, {"p": s["patient_ref"], "at": drawn_at, "received": datetime.fromisoformat(s["received_datetime"]),
+          "hemolysis": float(s["hemolysis_index"]), "age": age.years, "unconfirmed": age.unconfirmed,
+          "sources": json.dumps(sources, sort_keys=True)}).fetchone()[0]
 
 
 def _measurements(conn, results, panel, sample_keys, run_month):

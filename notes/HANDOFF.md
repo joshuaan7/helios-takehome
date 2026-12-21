@@ -14,7 +14,7 @@ Read this first in a new session, then `notes/build-plan.md`, `docs/architecture
 
 - Repo: `C:/Users/joshu/helios-takehome`. Windows; use the Bash tool. Docker CLI isn't on PATH in this VS Code session: `export PATH="/c/Users/joshu/AppData/Local/Programs/DockerDesktop/resources/bin:$PATH"`.
 - Services: `docker compose up -d postgres s3` (Postgres 17 on 5432, moto on 5000). If containers were stopped, start them. If S3 setup errors with an invalid token, `docker compose restart s3`.
-- Tests: `python -m pytest -q tests/` (39 pass, ~60s). Host Python 3.11 has all requirements.
+- Tests: `python -m pytest -q tests/` (42 pass, ~72s). Host Python 3.11 has all requirements.
 - Run: `HELIOS_LAND_GAP=0 HELIOS_QUIET_SECONDS=2 python -m helios pipeline` (fast), `python -m helios status`, `python -m helios rebuild`. `docker compose up --build` is the one documented command (currently runs the pipeline and exits; from step 4 it should stay up serving the API).
 - Scratch scripts from the first analysis are in the old session's scratchpad (not needed).
 
@@ -46,9 +46,13 @@ Read this first in a new session, then `notes/build-plan.md`, `docs/architecture
 - PT-1014 belongs to C-014, PT-1026 to C-031.
 - Decisions 21 to 25 in small-decisions.md.
 
+## Done: architecture review (codebase-design) and 50M-row measurement, ~23:12 to 23:35
+
+All six findings fixed (small-decisions #26, #27; ai-overrides #7, #8): Q_A carries results (`queries.patient_history(conn, ref, model_version)`, namedtuple rows); `assay.draw.draw_number` stored at ingest (view dropped; `draw_by_number` index; deferred unique (patient_ref, draw_number)); scoring batched (`score(conn, v, batch=1000)`, executemany because COPY is refused with RLS; backfill now 0.24 s); `helios/rules.py` holds LIVE_MODEL and every threshold; inputs keyed by (lab_id, delivery_id), plate_offset.baseline_delivery is "LAB-01/D1"; Q_B is one index-only sweep. New `tests/test_queries.py` (D2-lands-first numbering, Q_A results, Q_B percentile vs raw CSVs). 42 tests pass (~72 s). At 50M rows: Q_A p95 29 ms, Q_B p95 9.5 ms (was 76), load ~500k rows/s; `docs/scale-test-50M.txt`. Result IDs changed (lab in the basis); payloads regenerated.
+
 ## Next: step 5, the write-up (brief budget 25 min)
 
-README.md (approach; how to run: `docker compose up --build`, keys in .state/clinic-keys.json, curl example; held-out error 2.86 y nested grouped CV with the leaky-split contrast and blank evidence; what was cut; AI use from notes/ai-overrides.md; three notes: data protection, date-of-birth rule (ADR 0001), landing/completeness + ask the lab; paste docs/payloads PT-1014 and PT-1026 reports). DESIGN.md: Q1 shipping a model version (real case: v2 moves ages up to 3.4 y; old results never change; v2 for new draws from a switch date, v2 re-reads shown alongside and labelled, cf. CLIA 42 CFR 493.1291(k) for corrected reports); Q2 p95 at 50M rows (consider measuring with synthetic rows; Q_A ~10 ms, Q_B ~2 ms today). Plus open items below and the QC placeholders (48 h, 0.5) as an ask of the lab.
+README.md (approach; how to run: `docker compose up --build`, keys in .state/clinic-keys.json, curl example; held-out error 2.86 y nested grouped CV with the leaky-split contrast and blank evidence; what was cut; AI use from notes/ai-overrides.md; three notes: data protection, date-of-birth rule (ADR 0001), landing/completeness + ask the lab; paste docs/payloads PT-1014 and PT-1026 reports). DESIGN.md: Q2 basis is now measured (see above); Q1 shipping a model version (real case: v2 moves ages up to 3.4 y; old results never change; v2 for new draws from a switch date, v2 re-reads shown alongside and labelled, cf. CLIA 42 CFR 493.1291(k) for corrected reports); Q2 p95 at 50M rows (consider measuring with synthetic rows; Q_A ~10 ms, Q_B ~2 ms today). Plus open items below and the QC placeholders (48 h, 0.5) as an ask of the lab.
 
 ## Open items to mention in the README
 

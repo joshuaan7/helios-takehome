@@ -1,0 +1,379 @@
+# python scripts/scale_test.py  (2026-12-20, Postgres 17 in Docker, container defaults: 128 MB shared buffers)
+
+  2026-01:  1,048,000 rows in   2.2s
+  2026-02:  1,070,000 rows in   2.3s
+  2026-03:  1,054,000 rows in   2.2s
+  2026-04:  1,038,000 rows in   2.3s
+  2026-05:  2,124,000 rows in   4.8s
+  2026-06:  2,166,000 rows in   4.1s
+  2026-07:  1,990,000 rows in   3.8s
+  2026-08:  2,106,000 rows in   4.0s
+  2026-09:  3,112,000 rows in   6.2s
+  2026-10:  3,202,000 rows in   6.3s
+  2026-11:  3,062,000 rows in   6.0s
+  2026-12:  3,094,000 rows in   6.1s
+  2027-01:  3,102,000 rows in   6.0s
+  2027-02:  3,244,000 rows in   6.7s
+  2027-03:  3,050,000 rows in   6.1s
+  2027-04:  3,062,000 rows in   6.1s
+  2027-05:  2,026,000 rows in   3.8s
+  2027-06:  2,148,000 rows in   4.2s
+  2027-07:  2,114,000 rows in   4.3s
+  2027-08:  1,994,000 rows in   3.8s
+  2027-09:  1,038,000 rows in   2.0s
+  2027-10:  1,112,000 rows in   2.1s
+  2027-11:  1,042,000 rows in   2.0s
+  2027-12:  1,006,000 rows in   1.9s
+loaded 50,004,000 rows in 99s (502,652 rows/s, INSERT...SELECT with both indexes live)
+vacuum analyze 8s
+measurement table and indexes: 6881 MB
+
+
+50,004,000 measurement rows, 8,334 patients
+Q_A one patient's full history: first 36 ms, p50 22.6 ms, p95 29.2 ms (200 random runs)
+Q_B one analyte at draw N, with a patient's percentile: first 13 ms, p50 8.6 ms, p95 9.5 ms (200 random runs)
+Q_B rejected: one lookup per patient: first 25 ms, p50 23.1 ms, p95 24.7 ms (200 random runs)
+
+Q_A plan:
+Incremental Sort  (cost=1835.36..5507.18 rows=288 width=163) (actual time=3.685..14.306 rows=6000 loops=1)
+  Sort Key: d.drawn_at, a.analyte_key, m.unit
+  Presorted Key: d.drawn_at
+  Full-sort Groups: 3  Sort Method: quicksort  Average Memory: 30kB  Peak Memory: 30kB
+  Pre-sorted Groups: 3  Sort Method: quicksort  Average Memory: 220kB  Peak Memory: 220kB
+  Buffers: shared hit=18145 read=4912
+  ->  Nested Loop  (cost=1.27..5494.03 rows=288 width=163) (actual time=0.033..12.882 rows=6000 loops=1)
+        Buffers: shared hit=18145 read=4912
+        ->  Nested Loop  (cost=1.00..5409.79 rows=288 width=157) (actual time=0.031..9.550 rows=6000 loops=1)
+              Buffers: shared hit=146 read=4911
+              ->  Nested Loop Left Join  (cost=0.57..40.82 rows=3 width=145) (actual time=0.015..0.030 rows=3 loops=1)
+                    Join Filter: (r.draw_key = d.draw_key)
+                    Buffers: shared hit=10 read=4
+                    ->  Nested Loop  (cost=0.57..40.78 rows=3 width=48) (actual time=0.012..0.024 rows=3 loops=1)
+                          Buffers: shared hit=10 read=4
+                          ->  Index Scan using draw_patient_ref_drawn_at_key on draw d  (cost=0.29..15.84 rows=3 width=18) (actual time=0.009..0.011 rows=3 loops=1)
+                                Index Cond: (patient_ref = 'SP-000001'::text)
+                                Buffers: shared hit=3 read=2
+                          ->  Index Scan using sample_by_draw on sample s  (cost=0.29..8.30 rows=1 width=38) (actual time=0.003..0.003 rows=1 loops=3)
+                                Index Cond: (draw_key = d.draw_key)
+                                Buffers: shared hit=7 read=2
+                    ->  Seq Scan on result r  (cost=0.00..0.00 rows=1 width=113) (actual time=0.001..0.001 rows=0 loops=3)
+                          Filter: (model_version = 'age-v1'::text)
+              ->  Append  (cost=0.42..1309.65 rows=48001 width=28) (actual time=0.015..3.018 rows=2000 loops=3)
+                    Buffers: shared hit=136 read=4907
+                    ->  Index Scan using measurement_2026_01_pkey on measurement_2026_01 m_1  (cost=0.42..42.59 rows=2000 width=28) (never executed)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                    ->  Index Scan using measurement_2026_02_pkey on measurement_2026_02 m_2  (cost=0.43..42.64 rows=2000 width=28) (actual time=0.012..1.903 rows=2000 loops=1)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                          Buffers: shared hit=72 read=944
+                    ->  Index Scan using measurement_2026_03_pkey on measurement_2026_03 m_3  (cost=0.43..42.61 rows=2000 width=28) (never executed)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                    ->  Index Scan using measurement_2026_04_pkey on measurement_2026_04 m_4  (cost=0.42..42.57 rows=2000 width=28) (never executed)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                    ->  Index Scan using measurement_2026_05_pkey on measurement_2026_05 m_5  (cost=0.43..44.82 rows=2000 width=28) (never executed)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                    ->  Index Scan using measurement_2026_06_pkey on measurement_2026_06 m_6  (cost=0.43..44.71 rows=2000 width=28) (actual time=0.013..3.428 rows=2000 loops=1)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                          Buffers: shared hit=36 read=1975
+                    ->  Index Scan using measurement_2026_07_pkey on measurement_2026_07 m_7  (cost=0.43..44.36 rows=2000 width=28) (never executed)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                    ->  Index Scan using measurement_2026_08_pkey on measurement_2026_08 m_8  (cost=0.43..44.61 rows=2000 width=28) (never executed)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                    ->  Index Scan using measurement_2026_09_pkey on measurement_2026_09 m_9  (cost=0.43..46.57 rows=2000 width=28) (never executed)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                    ->  Index Scan using measurement_2026_10_pkey on measurement_2026_10 m_10  (cost=0.43..46.75 rows=2000 width=28) (actual time=0.013..3.362 rows=2000 loops=1)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                          Buffers: shared hit=28 read=1988
+                    ->  Index Scan using measurement_2026_11_pkey on measurement_2026_11 m_11  (cost=0.43..46.48 rows=2000 width=28) (never executed)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                    ->  Index Scan using measurement_2026_12_pkey on measurement_2026_12 m_12  (cost=0.43..46.53 rows=2000 width=28) (never executed)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                    ->  Index Scan using measurement_2027_01_pkey on measurement_2027_01 m_13  (cost=0.43..46.54 rows=2000 width=28) (never executed)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                    ->  Index Scan using measurement_2027_02_pkey on measurement_2027_02 m_14  (cost=0.43..46.84 rows=2000 width=28) (never executed)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                    ->  Index Scan using measurement_2027_03_pkey on measurement_2027_03 m_15  (cost=0.43..46.45 rows=2000 width=28) (never executed)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                    ->  Index Scan using measurement_2027_04_pkey on measurement_2027_04 m_16  (cost=0.43..46.48 rows=2000 width=28) (never executed)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                    ->  Index Scan using measurement_2027_05_pkey on measurement_2027_05 m_17  (cost=0.43..44.43 rows=2000 width=28) (never executed)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                    ->  Index Scan using measurement_2027_06_pkey on measurement_2027_06 m_18  (cost=0.43..44.67 rows=2000 width=28) (never executed)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                    ->  Index Scan using measurement_2027_07_pkey on measurement_2027_07 m_19  (cost=0.43..44.62 rows=2000 width=28) (never executed)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                    ->  Index Scan using measurement_2027_08_pkey on measurement_2027_08 m_20  (cost=0.43..44.37 rows=2000 width=28) (never executed)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                    ->  Index Scan using measurement_2027_09_pkey on measurement_2027_09 m_21  (cost=0.42..42.48 rows=2000 width=28) (never executed)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                    ->  Index Scan using measurement_2027_10_pkey on measurement_2027_10 m_22  (cost=0.43..42.62 rows=2000 width=28) (never executed)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                    ->  Index Scan using measurement_2027_11_pkey on measurement_2027_11 m_23  (cost=0.42..42.49 rows=2000 width=28) (never executed)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                    ->  Index Scan using measurement_2027_12_pkey on measurement_2027_12 m_24  (cost=0.42..42.41 rows=2000 width=28) (never executed)
+                          Index Cond: ((sample_key = s.sample_key) AND (run_month = s.run_month))
+                    ->  Seq Scan on measurement_other m_25  (cost=0.00..0.00 rows=1 width=28) (never executed)
+                          Filter: ((sample_key = s.sample_key) AND (s.run_month = run_month))
+        ->  Index Scan using analyte_pkey on analyte a  (cost=0.28..0.29 rows=1 width=8) (actual time=0.000..0.000 rows=1 loops=6000)
+              Index Cond: (analyte_key = m.analyte_key)
+              Buffers: shared hit=17999 read=1
+Planning:
+  Buffers: shared hit=9 read=20
+Planning Time: 1.095 ms
+Execution Time: 14.628 ms
+
+Q_B plan:
+Subquery Scan on ranked  (cost=3895.55..3998.74 rows=1 width=90) (actual time=14.101..14.144 rows=1 loops=1)
+  Filter: (ranked.patient_ref = 'SP-000001'::text)
+  Rows Removed by Filter: 8333
+  Buffers: shared hit=457 read=221
+  CTE analyte_values
+    ->  Append  (cost=8.72..1207.68 rows=25005 width=12) (actual time=0.022..2.677 rows=25002 loops=1)
+          Buffers: shared hit=27 read=190
+          InitPlan 1
+            ->  Index Scan using analyte_analyte_name_key on analyte  (cost=0.28..8.29 rows=1 width=2) (actual time=0.006..0.006 rows=1 loops=1)
+                  Index Cond: (analyte_name = 'A0500'::text)
+                  Buffers: shared hit=3
+          ->  Index Only Scan using measurement_2026_01_analyte_key_unit_sample_key_value_idx on measurement_2026_01 m_1  (cost=0.42..26.94 rows=526 width=12) (actual time=0.022..0.057 rows=524 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=4 read=6
+          ->  Index Only Scan using measurement_2026_02_analyte_key_unit_sample_key_value_idx on measurement_2026_02 m_2  (cost=0.43..27.09 rows=533 width=12) (actual time=0.013..0.042 rows=535 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=6
+          ->  Index Only Scan using measurement_2026_03_analyte_key_unit_sample_key_value_idx on measurement_2026_03 m_3  (cost=0.43..26.95 rows=526 width=12) (actual time=0.009..0.037 rows=527 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=6
+          ->  Index Only Scan using measurement_2026_04_analyte_key_unit_sample_key_value_idx on measurement_2026_04 m_4  (cost=0.42..26.77 rows=517 width=12) (actual time=0.008..0.036 rows=519 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=6
+          ->  Index Only Scan using measurement_2026_05_analyte_key_unit_sample_key_value_idx on measurement_2026_05 m_5  (cost=0.43..53.67 rows=1062 width=12) (actual time=0.011..0.065 rows=1062 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=8
+          ->  Index Only Scan using measurement_2026_06_analyte_key_unit_sample_key_value_idx on measurement_2026_06 m_6  (cost=0.43..45.99 rows=1078 width=12) (actual time=0.011..0.065 rows=1083 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=8
+          ->  Index Only Scan using measurement_2026_07_analyte_key_unit_sample_key_value_idx on measurement_2026_07 m_7  (cost=0.43..40.31 rows=994 width=12) (actual time=0.011..0.060 rows=995 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=7
+          ->  Index Only Scan using measurement_2026_08_analyte_key_unit_sample_key_value_idx on measurement_2026_08 m_8  (cost=0.43..45.65 rows=1061 width=12) (actual time=0.017..0.077 rows=1053 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=8
+          ->  Index Only Scan using measurement_2026_09_analyte_key_unit_sample_key_value_idx on measurement_2026_09 m_9  (cost=0.43..63.35 rows=1546 width=12) (actual time=0.015..0.095 rows=1556 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=10
+          ->  Index Only Scan using measurement_2026_10_analyte_key_unit_sample_key_value_idx on measurement_2026_10 m_10  (cost=0.43..64.39 rows=1598 width=12) (actual time=0.012..0.095 rows=1601 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=10
+          ->  Index Only Scan using measurement_2026_11_analyte_key_unit_sample_key_value_idx on measurement_2026_11 m_11  (cost=0.43..63.13 rows=1535 width=12) (actual time=0.008..0.089 rows=1531 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=11
+          ->  Index Only Scan using measurement_2026_12_analyte_key_unit_sample_key_value_idx on measurement_2026_12 m_12  (cost=0.43..63.49 rows=1553 width=12) (actual time=0.010..0.090 rows=1547 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=10
+          ->  Index Only Scan using measurement_2027_01_analyte_key_unit_sample_key_value_idx on measurement_2027_01 m_13  (cost=0.43..63.47 rows=1552 width=12) (actual time=0.009..0.096 rows=1551 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=11
+          ->  Index Only Scan using measurement_2027_02_analyte_key_unit_sample_key_value_idx on measurement_2027_02 m_14  (cost=0.43..68.85 rows=1621 width=12) (actual time=0.013..0.095 rows=1622 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=10
+          ->  Index Only Scan using measurement_2027_03_analyte_key_unit_sample_key_value_idx on measurement_2027_03 m_15  (cost=0.43..62.59 rows=1508 width=12) (actual time=0.011..0.089 rows=1525 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=10
+          ->  Index Only Scan using measurement_2027_04_analyte_key_unit_sample_key_value_idx on measurement_2027_04 m_16  (cost=0.43..62.99 rows=1528 width=12) (actual time=0.007..0.119 rows=1531 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=11
+          ->  Index Only Scan using measurement_2027_05_analyte_key_unit_sample_key_value_idx on measurement_2027_05 m_17  (cost=0.43..44.75 rows=1016 width=12) (actual time=0.015..0.073 rows=1013 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=7
+          ->  Index Only Scan using measurement_2027_06_analyte_key_unit_sample_key_value_idx on measurement_2027_06 m_18  (cost=0.43..45.99 rows=1078 width=12) (actual time=0.016..0.078 rows=1074 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=8
+          ->  Index Only Scan using measurement_2027_07_analyte_key_unit_sample_key_value_idx on measurement_2027_07 m_19  (cost=0.43..45.73 rows=1065 width=12) (actual time=0.017..0.073 rows=1057 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=8
+          ->  Index Only Scan using measurement_2027_08_analyte_key_unit_sample_key_value_idx on measurement_2027_08 m_20  (cost=0.43..40.37 rows=997 width=12) (actual time=0.021..0.073 rows=997 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=8
+          ->  Index Only Scan using measurement_2027_09_analyte_key_unit_sample_key_value_idx on measurement_2027_09 m_21  (cost=0.42..22.94 rows=526 width=12) (actual time=0.011..0.036 rows=519 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=5
+          ->  Index Only Scan using measurement_2027_10_analyte_key_unit_sample_key_value_idx on measurement_2027_10 m_22  (cost=0.43..23.57 rows=557 width=12) (actual time=0.010..0.037 rows=556 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=5
+          ->  Index Only Scan using measurement_2027_11_analyte_key_unit_sample_key_value_idx on measurement_2027_11 m_23  (cost=0.42..22.91 rows=524 width=12) (actual time=0.008..0.036 rows=521 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=6
+          ->  Index Only Scan using measurement_2027_12_analyte_key_unit_sample_key_value_idx on measurement_2027_12 m_24  (cost=0.42..22.49 rows=503 width=12) (actual time=0.009..0.034 rows=503 loops=1)
+                Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                Heap Fetches: 0
+                Buffers: shared hit=1 read=5
+          ->  Seq Scan on measurement_other m_25  (cost=0.00..0.00 rows=1 width=12) (actual time=0.002..0.002 rows=0 loops=1)
+                Filter: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+  ->  WindowAgg  (cost=2687.88..2687.91 rows=8252 width=34) (actual time=13.494..13.897 rows=8334 loops=1)
+        Buffers: shared hit=457 read=221
+        ->  WindowAgg  (cost=2440.36..2584.76 rows=8252 width=26) (actual time=12.004..12.843 rows=8334 loops=1)
+              Buffers: shared hit=457 read=221
+              ->  Sort  (cost=2440.35..2460.98 rows=8252 width=18) (actual time=11.525..11.714 rows=8334 loops=1)
+                    Sort Key: v.value NULLS FIRST
+                    Sort Method: quicksort  Memory: 710kB
+                    Buffers: shared hit=457 read=221
+                    ->  Hash Join  (cost=1227.14..1903.53 rows=8252 width=18) (actual time=5.291..10.957 rows=8334 loops=1)
+                          Hash Cond: (v.sample_key = s.sample_key)
+                          Buffers: shared hit=457 read=221
+                          ->  CTE Scan on analyte_values v  (cost=0.00..500.10 rows=25005 width=12) (actual time=0.023..4.672 rows=25002 loops=1)
+                                Buffers: shared hit=27 read=190
+                          ->  Hash  (cost=1122.97..1122.97 rows=8334 width=14) (actual time=4.618..4.619 rows=8334 loops=1)
+                                Buckets: 16384  Batches: 1  Memory Usage: 519kB
+                                Buffers: shared hit=430 read=31
+                                ->  Hash Join  (cost=473.31..1122.97 rows=8334 width=14) (actual time=2.099..4.129 rows=8334 loops=1)
+                                      Hash Cond: (s.draw_key = d.draw_key)
+                                      Buffers: shared hit=430 read=31
+                                      ->  Seq Scan on sample s  (cost=0.00..584.02 rows=25002 width=12) (actual time=0.003..1.556 rows=25002 loops=1)
+                                            Filter: passed_qc
+                                            Buffers: shared hit=334
+                                      ->  Hash  (cost=369.13..369.13 rows=8334 width=18) (actual time=1.202..1.202 rows=8334 loops=1)
+                                            Buckets: 16384  Batches: 1  Memory Usage: 584kB
+                                            Buffers: shared hit=96 read=31
+                                            ->  Index Scan using draw_by_number on draw d  (cost=0.29..369.13 rows=8334 width=18) (actual time=0.007..0.551 rows=8334 loops=1)
+                                                  Index Cond: (draw_number = '2'::smallint)
+                                                  Buffers: shared hit=96 read=31
+Planning:
+  Buffers: shared hit=20
+Planning Time: 0.475 ms
+Execution Time: 14.255 ms
+
+Q_B rejected plan:
+Subquery Scan on ranked  (cost=45250.04..45255.07 rows=1 width=62) (actual time=29.657..29.701 rows=1 loops=1)
+  Filter: (ranked.patient_ref = 'SP-000001'::text)
+  Rows Removed by Filter: 8333
+  Buffers: shared hit=75537 read=225
+  ->  WindowAgg  (cost=45250.04..45250.06 rows=400 width=38) (actual time=29.044..29.457 rows=8334 loops=1)
+        Buffers: shared hit=75537 read=225
+        InitPlan 1
+          ->  Index Scan using analyte_analyte_name_key on analyte  (cost=0.28..8.29 rows=1 width=2) (actual time=0.005..0.006 rows=1 loops=1)
+                Index Cond: (analyte_name = 'A0500'::text)
+                Buffers: shared hit=3
+        ->  WindowAgg  (cost=45229.79..45236.77 rows=400 width=30) (actual time=27.466..28.377 rows=8334 loops=1)
+              Buffers: shared hit=75537 read=225
+              ->  Sort  (cost=45229.77..45230.77 rows=400 width=22) (actual time=26.866..27.059 rows=8334 loops=1)
+                    Sort Key: m.value NULLS FIRST
+                    Sort Method: quicksort  Memory: 710kB
+                    Buffers: shared hit=75537 read=225
+                    ->  Nested Loop  (cost=959.76..45212.48 rows=400 width=22) (actual time=5.842..25.898 rows=8334 loops=1)
+                          Buffers: shared hit=75537 read=225
+                          ->  Hash Join  (cost=959.47..44774.77 rows=1201 width=20) (actual time=3.238..9.881 rows=25002 loops=1)
+                                Hash Cond: ((m.sample_key = s.sample_key) AND (m.run_month = s.run_month))
+                                Buffers: shared hit=531 read=225
+                                ->  Append  (cost=0.42..43684.45 rows=25005 width=20) (actual time=0.019..3.567 rows=25002 loops=1)
+                                      Buffers: shared hit=197 read=225
+                                      ->  Index Scan using measurement_2026_01_analyte_key_unit_sample_key_value_idx on measurement_2026_01 m_1  (cost=0.42..921.63 rows=526 width=20) (actual time=0.019..0.071 rows=524 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=9 read=8
+                                      ->  Index Scan using measurement_2026_02_analyte_key_unit_sample_key_value_idx on measurement_2026_02 m_2  (cost=0.43..934.03 rows=533 width=20) (actual time=0.008..0.063 rows=535 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=8 read=7
+                                      ->  Index Scan using measurement_2026_03_analyte_key_unit_sample_key_value_idx on measurement_2026_03 m_3  (cost=0.43..921.63 rows=526 width=20) (actual time=0.015..0.078 rows=527 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=6 read=8
+                                      ->  Index Scan using measurement_2026_04_analyte_key_unit_sample_key_value_idx on measurement_2026_04 m_4  (cost=0.42..907.45 rows=517 width=20) (actual time=0.012..0.060 rows=519 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=6 read=9
+                                      ->  Index Scan using measurement_2026_05_analyte_key_unit_sample_key_value_idx on measurement_2026_05 m_5  (cost=0.43..1858.86 rows=1062 width=20) (actual time=0.012..0.112 rows=1062 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=8 read=16
+                                      ->  Index Scan using measurement_2026_06_analyte_key_unit_sample_key_value_idx on measurement_2026_06 m_6  (cost=0.43..1877.43 rows=1078 width=20) (actual time=0.012..0.107 rows=1083 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=9 read=8
+                                      ->  Index Scan using measurement_2026_07_analyte_key_unit_sample_key_value_idx on measurement_2026_07 m_7  (cost=0.43..1730.00 rows=994 width=20) (actual time=0.011..0.095 rows=995 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=7 read=9
+                                      ->  Index Scan using measurement_2026_08_analyte_key_unit_sample_key_value_idx on measurement_2026_08 m_8  (cost=0.43..1847.34 rows=1061 width=20) (actual time=0.012..0.106 rows=1053 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=8 read=9
+                                      ->  Index Scan using measurement_2026_09_analyte_key_unit_sample_key_value_idx on measurement_2026_09 m_9  (cost=0.43..2689.79 rows=1546 width=20) (actual time=0.012..0.157 rows=1556 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=10 read=13
+                                      ->  Index Scan using measurement_2026_10_analyte_key_unit_sample_key_value_idx on measurement_2026_10 m_10  (cost=0.43..2778.33 rows=1598 width=20) (actual time=0.015..0.160 rows=1601 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=11 read=12
+                                      ->  Index Scan using measurement_2026_11_analyte_key_unit_sample_key_value_idx on measurement_2026_11 m_11  (cost=0.43..2670.32 rows=1535 width=20) (actual time=0.019..0.154 rows=1531 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=11 read=12
+                                      ->  Index Scan using measurement_2026_12_analyte_key_unit_sample_key_value_idx on measurement_2026_12 m_12  (cost=0.43..2700.43 rows=1553 width=20) (actual time=0.016..0.177 rows=1547 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=10 read=12
+                                      ->  Index Scan using measurement_2027_01_analyte_key_unit_sample_key_value_idx on measurement_2027_01 m_13  (cost=0.43..2698.66 rows=1552 width=20) (actual time=0.009..0.144 rows=1551 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=11 read=12
+                                      ->  Index Scan using measurement_2027_02_analyte_key_unit_sample_key_value_idx on measurement_2027_02 m_14  (cost=0.43..2821.29 rows=1621 width=20) (actual time=0.010..0.146 rows=1622 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=10 read=13
+                                      ->  Index Scan using measurement_2027_03_analyte_key_unit_sample_key_value_idx on measurement_2027_03 m_15  (cost=0.43..2624.28 rows=1508 width=20) (actual time=0.008..0.143 rows=1525 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=10 read=12
+                                      ->  Index Scan using measurement_2027_04_analyte_key_unit_sample_key_value_idx on measurement_2027_04 m_16  (cost=0.43..2657.93 rows=1528 width=20) (actual time=0.010..0.145 rows=1531 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=11 read=12
+                                      ->  Index Scan using measurement_2027_05_analyte_key_unit_sample_key_value_idx on measurement_2027_05 m_17  (cost=0.43..1771.19 rows=1016 width=20) (actual time=0.015..0.099 rows=1013 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=7 read=8
+                                      ->  Index Scan using measurement_2027_06_analyte_key_unit_sample_key_value_idx on measurement_2027_06 m_18  (cost=0.43..1877.43 rows=1078 width=20) (actual time=0.010..0.104 rows=1074 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=8 read=9
+                                      ->  Index Scan using measurement_2027_07_analyte_key_unit_sample_key_value_idx on measurement_2027_07 m_19  (cost=0.43..1854.42 rows=1065 width=20) (actual time=0.012..0.107 rows=1057 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=8 read=9
+                                      ->  Index Scan using measurement_2027_08_analyte_key_unit_sample_key_value_idx on measurement_2027_08 m_20  (cost=0.43..1735.31 rows=997 width=20) (actual time=0.014..0.104 rows=997 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=8 read=8
+                                      ->  Index Scan using measurement_2027_09_analyte_key_unit_sample_key_value_idx on measurement_2027_09 m_21  (cost=0.42..917.63 rows=526 width=20) (actual time=0.010..0.053 rows=519 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=5 read=5
+                                      ->  Index Scan using measurement_2027_10_analyte_key_unit_sample_key_value_idx on measurement_2027_10 m_22  (cost=0.43..971.32 rows=557 width=20) (actual time=0.008..0.052 rows=556 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=5 read=5
+                                      ->  Index Scan using measurement_2027_11_analyte_key_unit_sample_key_value_idx on measurement_2027_11 m_23  (cost=0.42..914.09 rows=524 width=20) (actual time=0.007..0.049 rows=521 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=6 read=4
+                                      ->  Index Scan using measurement_2027_12_analyte_key_unit_sample_key_value_idx on measurement_2027_12 m_24  (cost=0.42..878.67 rows=503 width=20) (actual time=0.008..0.050 rows=503 loops=1)
+                                            Index Cond: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                            Buffers: shared hit=5 read=5
+                                      ->  Seq Scan on measurement_other m_25  (cost=0.00..0.00 rows=1 width=20) (actual time=0.002..0.003 rows=0 loops=1)
+                                            Filter: ((analyte_key = (InitPlan 1).col1) AND (unit = 'pgML'::assay.unit))
+                                ->  Hash  (cost=584.02..584.02 rows=25002 width=16) (actual time=3.213..3.213 rows=25002 loops=1)
+                                      Buckets: 32768  Batches: 1  Memory Usage: 1428kB
+                                      Buffers: shared hit=334
+                                      ->  Seq Scan on sample s  (cost=0.00..584.02 rows=25002 width=16) (actual time=0.003..1.530 rows=25002 loops=1)
+                                            Filter: passed_qc
+                                            Buffers: shared hit=334
+                          ->  Index Scan using draw_pkey on draw d  (cost=0.29..0.36 rows=1 width=18) (actual time=0.001..0.001 rows=0 loops=25002)
+                                Index Cond: (draw_key = s.draw_key)
+                                Filter: (draw_number = '2'::smallint)
+                                Rows Removed by Filter: 1
+                                Buffers: shared hit=75006
+Planning:
+  Buffers: shared hit=20
+Planning Time: 0.782 ms
+Execution Time: 29.755 ms

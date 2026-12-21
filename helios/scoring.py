@@ -26,13 +26,16 @@ from helios import model as models
 
 log = logging.getLogger(__name__)
 
-MAX_PLATE_OFFSET = 1.5        # years from baseline before a single result is low confidence
-MAX_TRANSIT_HOURS = 48        # placeholder until the lab gives its specimen acceptance rules
-MAX_HEMOLYSIS_INDEX = 0.5     # placeholder, as above
-MIN_MATERIALS = 8             # of 16 reference materials, for a plate offset to mean anything
+from helios.rules import (COMPARABLE_WITHIN_YEARS as MAX_PLATE_OFFSET, MAX_HEMOLYSIS_INDEX, MAX_TRANSIT_HOURS,
+                          MIN_REFERENCE_MATERIALS as MIN_MATERIALS)
 
 
-def score(conn, version):
+BATCH = 1000   # draws per transaction: memory stays flat, and an interrupted backfill resumes
+
+
+def score(conn, version, batch=BATCH):
+    """Results for every draw without one for this version, in batches of `batch` draws, each its
+    own transaction. Returns (results added, seconds)."""
     model = models.load(version)
     started = time.perf_counter()
     with conn.transaction():
@@ -42,9 +45,16 @@ def score(conn, version):
             log.info("%s: no delivery on the training reagent lot yet, nothing to score", version)
             return 0, 0.0
         _plate_offsets(conn, model, baseline)
-        added = _results(conn, model, baseline)
+    inputs, added = _inputs(conn), 0
+    while True:
+        with conn.transaction():
+            n = _results(conn, model, baseline, inputs, batch)
+        added += n
+        if n < batch:
+            break
     seconds = time.perf_counter() - started
-    log.info("%s: %d results added in %.2fs", version, added, seconds)
+    if added:
+        log.info("%s: %d results added in %.2fs", version, added, seconds)
     return added, seconds
 
 
@@ -63,12 +73,12 @@ def _register(conn, model):
 
 
 def _baseline_delivery(conn, model):
-    """The first delivery run on the reagent lot the model was trained on: D1 here."""
-    row = conn.execute("""
-        SELECT delivery_id FROM assay.plate WHERE reagent_lot = ANY(%s)
-        ORDER BY run_date, delivery_id LIMIT 1
+    """The first delivery run on the reagent lot the model was trained on (D1 here), as
+    (lab_id, delivery_id)."""
+    return conn.execute("""
+        SELECT lab_id, delivery_id FROM assay.plate WHERE reagent_lot = ANY(%s)
+        ORDER BY run_date, lab_id, delivery_id LIMIT 1
     """, (model.cohort["reagent_lots"],)).fetchone()
-    return row and row[0]
 
 
 def _sig(conn, model, sample_keys):
@@ -89,17 +99,22 @@ def _sig(conn, model, sample_keys):
 
 
 def _plate_offsets(conn, model, baseline):
-    """Median over reference materials of (predicted age on this plate - on the baseline plates)."""
-    refs = conn.execute("""
-        SELECT sample_key, plate_id, delivery_id, reference_material_id FROM assay.sample
-        WHERE kind = 'reference' AND passed_qc ORDER BY sample_key
-    """).fetchall()
-    if not refs:
+    """For each plate with no offset yet under this model: the median over reference materials of
+    (predicted age on this plate - predicted age on the baseline delivery's plates)."""
+    stored = {p for (p,) in conn.execute("SELECT plate_id FROM results.plate_offset WHERE model_version = %s",
+                                         (model.version,))}
+    missing = [p for (p,) in conn.execute("SELECT plate_id FROM assay.plate ORDER BY plate_id") if p not in stored]
+    if not missing:
         return
-    predicted = model.predict(_sig(conn, model, [r[0] for r in refs]))
+    refs = conn.execute("""
+        SELECT sample_key, plate_id, (lab_id, delivery_id) = (%s, %s), reference_material_id FROM assay.sample
+        WHERE kind = 'reference' AND passed_qc AND (plate_id = ANY(%s) OR (lab_id, delivery_id) = (%s, %s))
+        ORDER BY sample_key
+    """, (*baseline, missing, *baseline)).fetchall()
+    predicted = model.predict(_sig(conn, model, [r[0] for r in refs])) if refs else []
     on_baseline = {}
-    for (_, _, delivery, material), age in zip(refs, predicted):
-        if delivery == baseline:
+    for (_, _, is_baseline, material), age in zip(refs, predicted):
+        if is_baseline:
             on_baseline.setdefault(material, []).append(age)
     baseline_age = {m: float(np.mean(a)) for m, a in on_baseline.items()}
 
@@ -107,25 +122,20 @@ def _plate_offsets(conn, model, baseline):
     for (_, plate, _, material), age in zip(refs, predicted):
         if material in baseline_age:
             shifts.setdefault(plate, []).append(age - baseline_age[material])
-    stored = {p for (p,) in conn.execute("SELECT plate_id FROM results.plate_offset WHERE model_version = %s",
-                                         (model.version,))}
-    plates = [p for (p,) in conn.execute("SELECT plate_id FROM assay.plate ORDER BY plate_id")]
-    for plate in plates:
-        if plate in stored:
-            continue
+    for plate in missing:
         values = shifts.get(plate, [])
         offset = round(float(np.median(values)), 2) if len(values) >= MIN_MATERIALS else None
         conn.execute("INSERT INTO results.plate_offset VALUES (%s, %s, %s, %s, %s)",
-                     (model.version, plate, baseline, offset, len(values)))
+                     (model.version, plate, "/".join(baseline), offset, len(values)))
 
 
-def _results(conn, model, baseline):
-    """One result per draw that has none for this model. A draw measured in more than one well
-    (a re-run) is read from its first passing well, in delivery order."""
+def _results(conn, model, baseline, inputs, batch):
+    """Up to `batch` results for draws that have none for this model. A draw measured in more than
+    one well (a re-run) is read from its first passing well, in delivery order."""
     draws = conn.execute("""
         SELECT DISTINCT ON (d.draw_key)
                d.draw_key, d.patient_ref, d.clinic_id, d.drawn_at, d.received_at, d.hemolysis_index,
-               d.age_at_draw, d.age_unconfirmed, s.sample_key, s.delivery_id, s.plate_id, s.well,
+               d.age_at_draw, d.age_unconfirmed, s.sample_key, s.lab_id, s.delivery_id, s.plate_id, s.well,
                s.passed_qc, o.offset_years
         FROM assay.draw d
         JOIN assay.sample s ON s.draw_key = d.draw_key
@@ -134,16 +144,16 @@ def _results(conn, model, baseline):
         WHERE NOT EXISTS (SELECT 1 FROM results.result r
                           WHERE r.draw_key = d.draw_key AND r.model_version = %(v)s)
         ORDER BY d.draw_key, s.passed_qc DESC, p.run_date, s.sample_key
-    """, {"v": model.version}).fetchall()
+        LIMIT %(n)s
+    """, {"v": model.version, "n": batch}).fetchall()
     if not draws:
         return 0
-    inputs = _inputs(conn, baseline)
-    measured = [d for d in draws if d[12]]
-    ages = dict(zip([d[8] for d in measured], model.predict(_sig(conn, model, [d[8] for d in measured]))
-                    if measured else []))
+    measured = [d[8] for d in draws if d[13]]
+    ages = dict(zip(measured, model.predict(_sig(conn, model, measured)))) if measured else {}
 
+    results, result_inputs = [], []
     for (draw_key, patient, clinic, drawn_at, received_at, hemolysis, chrono, unconfirmed,
-         sample_key, delivery, plate, well, passed, offset) in draws:
+         sample_key, lab, delivery, plate, well, passed, offset) in draws:
         reasons = []
         if (received_at - drawn_at).total_seconds() > MAX_TRANSIT_HOURS * 3600:
             reasons.append("slow_transit")
@@ -163,27 +173,31 @@ def _results(conn, model, baseline):
             gap = round(bio - float(chrono), 2)
             percentile = round(float(model.percentile(gap)), 1)
 
-        rows = inputs[delivery] + ([] if delivery == baseline else   # D1 is its own baseline
-                                   [("reference_baseline", *x[1:]) for x in inputs[baseline]])
-        result_id = _result_id(model, patient, drawn_at, delivery, plate, well, rows)
-        conn.execute("""
-            INSERT INTO results.result VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                                               %s, %s, %s, %s, %s, %s)
-        """, (result_id, model.version, draw_key, sample_key, patient, clinic,
-              "measured" if passed else "not_measurable", chrono, bio, low, high, gap, percentile,
-              model.cohort["cohort_version"], plate, offset, bool(reasons), reasons, unconfirmed))
-        for role, bucket, key, version_id, _ in rows:
-            conn.execute("INSERT INTO results.result_input VALUES (%s, %s, %s, %s, %s)",
-                         (result_id, role, bucket, key, version_id))
+        source = (lab, delivery)
+        rows = inputs[source] + ([] if source == tuple(baseline) else   # D1 is its own baseline
+                                 [("reference_baseline", *x[1:]) for x in inputs[tuple(baseline)]])
+        result_id = _result_id(model, patient, drawn_at, f"{lab}/{delivery}", plate, well, rows)
+        results.append((result_id, model.version, draw_key, sample_key, patient, clinic,
+                        "measured" if passed else "not_measurable", chrono, bio, low, high, gap, percentile,
+                        model.cohort["cohort_version"], plate, offset, bool(reasons), reasons, unconfirmed))
+        result_inputs += [(result_id, role, bucket, key, version_id) for role, bucket, key, version_id, _ in rows]
+
+    # One batched round trip per table (Postgres refuses COPY into tables with row-level
+    # security). Each result's inputs arrive in the same transaction, which the database checks
+    # at commit (results.require_inputs).
+    with conn.cursor() as cur:
+        cur.executemany("INSERT INTO results.result VALUES (" + ", ".join(["%s"] * 19) + ")", results)
+        cur.executemany("INSERT INTO results.result_input VALUES (%s, %s, %s, %s, %s)", result_inputs)
     return len(draws)
 
 
-def _inputs(conn, baseline):
-    """Every landed delivery's pinned objects: (role, bucket, key, version_id, sha256)."""
+def _inputs(conn):
+    """Every landed delivery's pinned objects, by (lab_id, delivery_id): (role, bucket, key,
+    version_id, sha256). Keyed by lab too, so two labs' "D1" never mix."""
     out = {}
-    for delivery, bucket, key, version_id, sha in conn.execute(
-            "SELECT delivery_id, bucket, key, version_id, sha256 FROM assay.source_object ORDER BY key"):
-        out.setdefault(delivery, []).append(("delivery", bucket, key, version_id, sha))
+    for lab, delivery, bucket, key, version_id, sha in conn.execute(
+            "SELECT lab_id, delivery_id, bucket, key, version_id, sha256 FROM assay.source_object ORDER BY key"):
+        out.setdefault((lab, delivery), []).append(("delivery", bucket, key, version_id, sha))
     return out
 
 

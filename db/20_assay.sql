@@ -62,16 +62,16 @@ CREATE TABLE assay.draw (
     age_at_draw      numeric(5, 2) NOT NULL,
     age_unconfirmed  boolean NOT NULL,           -- questionnaire or EHR disagrees by over a year (ADR 0001)
     age_sources      jsonb NOT NULL,             -- object versions the age was computed from
+    draw_number      smallint NOT NULL CHECK (draw_number > 0),  -- 1st, 2nd... by drawn_at, not by landing
     UNIQUE (patient_ref, drawn_at),
+    -- Checked at commit: a draw that lands late but was drawn earlier shifts the later ones up.
+    UNIQUE (patient_ref, draw_number) DEFERRABLE INITIALLY DEFERRED,
     UNIQUE (draw_key, patient_ref, clinic_id),   -- lets results copy the patient and clinic, checked
     FOREIGN KEY (patient_ref, clinic_id) REFERENCES assay.patient (patient_ref, clinic_id)
 );
 
--- Which draw a patient is on (1st, 2nd...), always computed, so it can't depend on landing order.
-CREATE VIEW assay.draw_number AS
-SELECT draw_key, patient_ref,
-       row_number() OVER (PARTITION BY patient_ref ORDER BY drawn_at)::int AS draw_number
-FROM assay.draw;
+-- Q_B starts from every patient's Nth draw.
+CREATE INDEX draw_by_number ON assay.draw (draw_number) INCLUDE (draw_key);
 
 -- What one well held in one delivery.
 CREATE TABLE assay.sample (
@@ -143,4 +143,5 @@ CREATE TABLE assay.unmatched_intake (
 
 GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA assay TO helios_ingest;
 GRANT UPDATE ON assay.delivery TO helios_ingest;
+GRANT UPDATE (draw_number) ON assay.draw TO helios_ingest;   -- only to renumber after a late, earlier draw
 GRANT SELECT ON ALL TABLES IN SCHEMA assay TO helios_model, helios_api;

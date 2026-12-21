@@ -10,7 +10,7 @@ and a patient who doesn't exist come back as the same 404, byte for byte.
 from fastapi import FastAPI, Header
 from fastapi.responses import JSONResponse
 
-from helios import db, pipeline, report
+from helios import db, report, rules
 
 app = FastAPI(title="Helios clinic API", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -34,7 +34,7 @@ def _serve(key, fetch):
 
 
 @app.get("/patients/{patient_ref}/report")
-def patient_report(patient_ref: str, model: str = pipeline.LIVE_MODEL,
+def patient_report(patient_ref: str, model: str = rules.LIVE_MODEL,
                    x_clinic_key: str | None = Header(default=None)):
     return _serve(x_clinic_key, lambda conn: report.patient_report(conn, patient_ref, model))
 
