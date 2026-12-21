@@ -8,6 +8,6 @@ Times are EST. Claude adds an entry whenever Joshua says he's starting, stopping
 | 2026-12-20 | 21:14 | 22:07 | 53 | Steps 1 and 2 (landing; ingest, storage, identity wall). Ended at a context handoff, no break |
 | 2026-12-20 | 22:11 | 23:37 | 86 | Steps 3 and 4 (age model, v2 and backfill; clinic API), architecture review and 50M-row measurement. Ended at a context handoff, no break |
 | 2026-12-20 | 23:39 | 23:50 | 11 | Step 5 (write-up: README.md, DESIGN.md), resumed after a context handoff. Row closed at the step-5 commit; extend it if work continues |
-| 2026-12-20/21 | 23:50 | 00:20 | 30 | Step 6 part 1: code review (two reviewers, brief and our documents), all fixes, and the saturation guard. No break; open-ended, extend if work continues |
+| 2026-12-20/21 | 23:50 | 00:45 | 55 | Step 6: code review (two reviewers, brief and our documents), all fixes, the saturation guard; grilling on the four must-pass areas (10 questions) and the lab-correction fix it found. No break; open-ended, extend if work continues |
 
-**Total so far:** 254 minutes (4h14m)
+**Total so far:** 279 minutes (4h39m)

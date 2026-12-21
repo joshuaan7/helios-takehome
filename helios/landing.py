@@ -155,6 +155,7 @@ def sweep(s3, conn, now, on_complete, quiet=QUIET_PERIOD, depends_on=lambda conn
     for (lab_id, delivery_id), versions in _versions(s3).items():
         state, old_reason, rejected_files, waiting_on = known.get((lab_id, delivery_id), (None,) * 4)
         if state == "landed":
+            _note_later_uploads(s3, conn, lab_id, delivery_id, versions, old_reason, now)
             continue
         last_object_at = max(v["LastModified"] for v in versions)
         pinned, reason, wrong = _pin(s3, lab_id, delivery_id, versions)
@@ -194,6 +195,29 @@ def sweep(s3, conn, now, on_complete, quiet=QUIET_PERIOD, depends_on=lambda conn
                 _record(conn, lab_id, delivery_id, "failed", reason, last_object_at, now)
             else:
                 _record(conn, lab_id, delivery_id, "waiting", reason, last_object_at, now)
+
+
+def _note_later_uploads(s3, conn, lab_id, delivery_id, versions, noted, now):
+    """A landed delivery is final: nothing uploaded into it later is used, because its results are
+    records. But a later file that differs from what landed (a lab correction, say) is reported
+    on the delivery for a person to act on, never silently ignored. The listing's ETags make the
+    check free; a mismatch is confirmed by SHA-256, since an ETag isn't always a content hash."""
+    landed = {key: (version_id, sha) for key, version_id, sha in conn.execute(
+        "SELECT key, version_id, sha256 FROM assay.source_object WHERE lab_id = %s AND delivery_id = %s",
+        (lab_id, delivery_id))}
+    etag = {v["Key"]: v["ETag"] for v in versions if landed.get(v["Key"], ("",))[0] == v["VersionId"]}
+    changed = sorted({v["filename"] for v in versions
+                      if v["Key"] not in landed
+                      or (v["ETag"] != etag.get(v["Key"])
+                          and _sha256_hex(s3, v["Key"], v["VersionId"]) != landed[v["Key"]][1])})
+    reason = (f"landed; a later upload of {', '.join(changed)} differs from what landed and is not used: "
+              "a person has to decide what it means") if changed else None
+    if reason != noted:
+        with conn.transaction():
+            conn.execute("UPDATE assay.delivery SET reason = %s, changed_at = %s WHERE lab_id = %s AND delivery_id = %s",
+                         (reason, now, lab_id, delivery_id))
+        if reason:
+            log.warning("delivery %s/%s: %s", lab_id, delivery_id, reason)
 
 
 def _land(conn, pinned, last_object_at, now, on_complete):

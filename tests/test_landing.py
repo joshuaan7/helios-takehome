@@ -114,3 +114,19 @@ def test_a_delivery_waiting_on_an_order_is_retried_only_when_the_clinic_files_ch
     clinic_files[0] = "orders, version 2"       # a new orders file arrives
     look()
     assert len(tries) == 2                      # now it is worth trying again
+
+
+def test_a_changed_file_after_landing_is_never_used_but_is_reported(lab, conn):
+    first = lab("D1")
+    assert sweep(conn) == ["D1"]
+
+    lab("D1")                                   # a byte-identical copy: nothing to report
+    assert sweep(conn) == []
+    assert landing.deliveries(conn)[0].reason is None
+
+    lab("D1", only={"results.csv"}, tamper={"results.csv"})   # the lab "corrects" a landed file
+    assert sweep(conn) == []                    # never applied: results are records
+    (d1,) = landing.deliveries(conn)
+    assert d1.state == "landed"
+    assert {name: v.version_id for name, v in d1.objects.items()} == first
+    assert "results.csv" in d1.reason and "not used" in d1.reason
