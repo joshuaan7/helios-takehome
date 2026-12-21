@@ -40,8 +40,9 @@ Each module has a small interface and hides a lot. If you can describe it in one
 | **ingest** | `ingest_delivery(pinned)`: all of it lands or none of it does | Parsing the 2,007-column file into one row per measurement, validation, the blank reason, the above-limit and saturation flags, transit and hemolysis, bulk loading |
 | **clinic ingest** | `ingest_clinic_files(pinned)` | Splitting identifying details off into the identity store, skipping questionnaires with no order, the unmatched list |
 | **identity store** | `register()`, `age_at_draw(patient, date)`, `reveal(patient, field, who, why)` | Encryption, the date-of-birth rule (ADR 0001, its only home), the audit log |
-| **model** | `train(cohort) → model`, `model.predict(draw) → age + 80% interval` | Features, blank handling, the honest split, interval calibration, saving the model under its own fingerprint |
-| **scoring** | `score(model_version)`: give every draw without a result for that version one; never touch existing ones | Comparability from the reference materials, low-confidence rules, percentiles against a fixed cohort version, result IDs. The age-v2 backfill is just `score("age-v2")` |
+| **model** | `train(version)` writes `models/<version>.json` once; `load(version)` gives `predict`, `interval`, `percentile` | Features, blank handling, nested participant-grouped validation, the conformal interval, each version's recipe (v2's age-bias correction), the frozen cohort gaps. Prediction is plain arithmetic on stored numbers |
+| **scoring** | `score(conn, version)`: give every draw without a result for that version one; never touch existing ones | Plate offsets from the reference materials, low-confidence rules, which well a re-run draw is read from, result IDs as fingerprints of their inputs. The age-v2 backfill is just `score(conn, "age-v2")` |
+| **report** | `patient_report(conn, patient, version)` | The two product rules: comparable within 1.5 years of plate offset, change only at 3 years or more; units on every number |
 | **api** | Two GETs: a patient's report, a single result | Turning a clinic key into a clinic, the 404 that looks the same for "not yours" and "doesn't exist" |
 
 One command (`python -m helios demo`) runs it all: start the services, land the data, sweep until the deliveries settle, train v1, score, train v2, backfill, serve.

@@ -172,8 +172,24 @@ _Avoid_: score, prediction, report
 Everything a clinic sees about one patient: current result, trajectory across draws, comparability and quality.
 _Avoid_: dashboard, summary
 
+**Model version**:
+One trained age model, frozen in its own file (like `models/age-v1.json`) and never retrained under the same name. Every result names the version that produced it.
+_Avoid_: model run, checkpoint
+
+**Cohort version**:
+One fixed copy of the research cohort, named by its file's fingerprint (like `cohort-f7736035681b`). Percentiles rank against the version a model was trained on, so they never drift as the cohort grows.
+_Avoid_: reference population, norms
+
+**Plate offset**:
+How many years a plate's reference materials read from the same materials on the baseline delivery (D1), as one model version sees them: the median over the 16 materials. Technical, never biology.
+_Avoid_: plate drift, batch effect, correction
+
+**Backfill**:
+Giving every existing draw a result from a new model version, added alongside the old results, never replacing them.
+_Avoid_: recompute, migration, rescore
+
 **Comparable draws**:
-Two draws whose reference materials show they were measured alike, to within 1.5 years. Only then can a change between them be reported.
+Two draws whose plate offsets are within 1.5 years of each other, so they were measured alike. Only then can a change between them be reported.
 _Avoid_: consistent, valid
 
 **Change**:

@@ -63,6 +63,7 @@ CREATE TABLE assay.draw (
     age_unconfirmed  boolean NOT NULL,           -- questionnaire or EHR disagrees by over a year (ADR 0001)
     age_sources      jsonb NOT NULL,             -- object versions the age was computed from
     UNIQUE (patient_ref, drawn_at),
+    UNIQUE (draw_key, patient_ref, clinic_id),   -- lets results copy the patient and clinic, checked
     FOREIGN KEY (patient_ref, clinic_id) REFERENCES assay.patient (patient_ref, clinic_id)
 );
 

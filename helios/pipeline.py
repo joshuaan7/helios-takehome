@@ -5,9 +5,11 @@ import time
 from pathlib import Path
 from datetime import datetime, timezone
 
-from helios import clinic_ingest, config, db, ingest, landing, storage_setup
+from helios import clinic_ingest, config, db, ingest, landing, scoring, storage_setup
 
 log = logging.getLogger(__name__)
+
+LIVE_MODEL = "age-v1"   # what every newly landed draw is scored with; others arrive by backfill
 
 
 def setup_logging():
@@ -29,9 +31,10 @@ def sweep_once(conn, now=None, quiet=landing.QUIET_PERIOD):
 def watch(quiet=landing.QUIET_PERIOD, every=5, stop=lambda states: False):
     """Pick deliveries up as they land, with nobody involved. Production would add S3 event
     notifications for speed and keep this sweep as the safety net."""
-    with db.connect("ingest") as conn:
+    with db.connect("ingest") as conn, db.connect("model") as model_conn:
         while True:
             sweep_once(conn, quiet=quiet)
+            scoring.score(model_conn, LIVE_MODEL)   # new draws get a result; existing ones never change
             if stop([d.state for d in landing.deliveries(conn)]):
                 return
             time.sleep(every)
@@ -42,3 +45,11 @@ def ingest_again(conn, lab_id, delivery_id):
     s3 = storage_setup.s3("pipeline")
     with conn.transaction():
         ingest.ingest_delivery(s3, landing.pinned(s3, conn, lab_id, delivery_id), conn)
+
+
+def backfill(version):
+    """Score every existing draw with a new model version. Only adds rows under that version."""
+    with db.connect("model") as conn:
+        added, seconds = scoring.score(conn, version)
+    log.info("backfill %s: %d results in %.2fs; no existing result was touched", version, added, seconds)
+    return added, seconds
