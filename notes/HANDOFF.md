@@ -1,4 +1,4 @@
-# Handoff: Helios take-home (updated 2026-12-20 23:37 EST, after steps 0 to 4 and an architecture review)
+# Handoff: Helios take-home (updated 2026-12-20 23:50 EST, after steps 0 to 5)
 
 Read this first in a new session, then `notes/small-decisions.md` (27 decisions, each with its why), `docs/architecture.md`, `GLOSSARY.md`, `docs/adr/`, `notes/ai-overrides.md`. The brief is `data/Helios-Founding-Engineer-Take-Home.pdf` (gitignored, present locally) and `data/DATA.md`.
 
@@ -28,10 +28,10 @@ Read this first in a new session, then `notes/small-decisions.md` (27 decisions,
 | 3 Age model | done | ElasticNet on arcsinh(SIG). **Nested grouped CV MAE 2.86 y** (folds 2.63 to 3.28); leaky row split would say 1.73 y. Blank evidence: SIG 2.87 vs pgML fills 3.24 to 4.30. **80% split-conformal interval covers 81%** (71% at ages 70-80). Frozen `models/age-v1.json`, `age-v2.json` (v2 = age-bias correction, same error, gap-age r -0.44 to -0.02, moves ages up to 3.4 y). Plate offsets P1-A +0.09, P1-B -0.09, **P2-A +6.08**, P2-B -0.29. Changes: exactly **PT-1014, PT-1020, PT-1043**; PT-1026 not comparable. Results never change (triggers, even for the owner); no result without inputs (deferred check). v2 backfill 120 results in 0.24 s. Prototype on branch `prototype/age-v2-candidates`. |
 | 4 API | done | `GET /patients/{ref}/report[?model=]`, `GET /results/{id}` with provenance. `X-Clinic-Key` header; RLS tied to the key (`api.clinic()`), so a query with no clinic filter sees one clinic and an ID can't be claimed. Same 404 byte for byte. Required test 4 plus two. |
 | Review | done | codebase-design + 50M-row measurement; six fixes (small-decisions #26). **At 50M rows: Q_A p95 29 ms, Q_B p95 9.5 ms** (was 76), load ~500k rows/s, `docs/scale-test-50M.txt`. |
-| **5 Write-up** | **next** | See below. |
-| 6 Review and rehearsal | after 5 | code-review skill; grilling; mock interview on deletion requests, migrations under load, locking down the lab's bucket. |
+| 5 Write-up | done | README.md (approach, run, error and split, database layout, three notes, cuts, AI use, both payloads pasted) and DESIGN.md (Q1 freeze issued results + switch with notice; Q2 measured 29 / 9.5 ms, 100 ms trigger, Q_B crosses it in about a year). Decisions 28, 29; ai-overrides 9. |
+| **6 Review and rehearsal** | **next** | code-review skill; grilling; mock interview on deletion requests, migrations under load, locking down the lab's bucket. |
 
-## Next: step 5, the write-up (brief budget 25 min)
+## Done: step 5, the write-up (kept for reference)
 
 Written for the Helios cofounders. Joshua decides the final wording and the DESIGN.md answers.
 

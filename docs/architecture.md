@@ -67,11 +67,11 @@ Each request carries its clinic's secret key in the `X-Clinic-Key` header. The A
 
 ## The lab's access
 
-The lab can put new objects under its own folder and nothing else: no reading, listing, deleting or overwriting. Versioning keeps every object, so even an overwrite can't destroy what landed. Our pipeline reads with a separate read-only user. Locally the MinIO policy shows this; in production it's an S3 bucket policy, plus Object Lock.
+The lab can put new objects under its own folder and nothing else: no reading, listing or deleting. Versioning keeps every object, so an overwrite only adds a version and can't destroy what landed. Our pipeline reads with a separate read-only user. Locally an IAM policy enforced by moto shows this (`tests/test_lab_access.py`); in production it's the same policy, plus a bucket policy and Object Lock.
 
 ## Seams, honestly counted
 
-A seam is only real when two things plug into it. The **key service** has one today (the local file) and AWS KMS in production, so it's a small class, not a framework. Storage and the database get no wrapper layer: tests run against the real MinIO and Postgres, and the code takes its clients as arguments, so tests can point them anywhere.
+A seam is only real when two things plug into it. The **key service** has one today (the local file) and AWS KMS in production, so it's a small class, not a framework. Storage and the database get no wrapper layer: tests run against the S3 stand-in (moto) and the real Postgres, and the code takes its clients as arguments, so tests can point them anywhere.
 
 ## What changes at 600 million rows a year
 
