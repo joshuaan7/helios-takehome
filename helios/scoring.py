@@ -12,7 +12,9 @@ What each result carries, and why:
     (D1), as this model sees them. The same 16 materials sit on every plate, so the offset is
     technical, never biology. The report compares two draws only when their offsets are close
     (report.compare); a result whose own offset is too far from the baseline is low confidence
-  - low confidence for slow transit or a hemolysed sample (placeholders until the lab's spec)
+  - low confidence for slow transit or a hemolysed sample (placeholders until the lab's spec), and
+    when a SIG the model weighs is saturated: near the curve's ceiling it is "compressed and
+    unreliable" (the brief), so the age built on it is too
   - "not measurable", with no number at all, when the well failed QC
   - the rules it was scored under and a fingerprint of the scoring code, so it can be
     reproduced long after either changes. The limits themselves live in rules.py.
@@ -108,6 +110,15 @@ def _sig(conn, model, sample_keys):
     return out
 
 
+def _saturated_inputs(conn, model, sample_keys):
+    """The samples in which a SIG the model weighs was flagged saturated at ingest (within 5% of
+    sig_max_4pl). None in today's data: the model gives every saturating analyte zero weight."""
+    return {k for (k,) in conn.execute("""
+        SELECT DISTINCT m.sample_key FROM assay.measurement m JOIN assay.analyte a USING (analyte_key)
+        WHERE m.sample_key = ANY(%s) AND m.unit = 'SIG' AND m.saturated AND a.analyte_name = ANY(%s)
+    """, (list(sample_keys), model.inputs))}
+
+
 def _plate_offsets(conn, model, baseline):
     """For each plate with no offset yet under this model: the median over reference materials of
     (predicted age on this plate - predicted age on the baseline delivery's plates)."""
@@ -160,6 +171,7 @@ def _results(conn, model, baseline, inputs, batch):
         return 0
     measured = [d[8] for d in draws if d[13]]
     ages = dict(zip(measured, model.predict(_sig(conn, model, measured)))) if measured else {}
+    saturated = _saturated_inputs(conn, model, measured) if measured else set()
 
     results, result_inputs = [], []
     rule_values, code = rules.recorded(), code_fingerprint()
@@ -170,6 +182,8 @@ def _results(conn, model, baseline, inputs, batch):
             reasons.append("slow_transit")
         if hemolysis > MAX_HEMOLYSIS_INDEX:
             reasons.append("hemolysed")
+        if sample_key in saturated:
+            reasons.append("saturated_input")
         if offset is None:
             reasons.append("plate_reference_materials_missing")
         elif abs(offset) > COMPARABLE_WITHIN_YEARS:

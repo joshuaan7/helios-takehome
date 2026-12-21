@@ -275,6 +275,7 @@ class Model:
         self.cohort = artifact["cohort"]
         self.code_version = artifact["code_version"]
         self.analytes = artifact["analytes"]
+        self.inputs = [a for a, w in zip(self.analytes, artifact["weights"]) if w != 0]   # the analytes it weighs
         self._center = np.array(artifact["center"])
         self._scale = np.array(artifact["scale"])
         self._weights = np.array(artifact["weights"])

@@ -24,7 +24,7 @@ On the host (Python 3.11, `pip install -r requirements.txt`, with `docker compos
 
 | Command | What it does |
 |---|---|
-| `python -m pytest -q tests/` | 47 tests, about 80 s. They wipe the buckets and the database |
+| `python -m pytest -q tests/` | 48 tests, about 80 s. They wipe the buckets and the database |
 | `python -m helios pipeline` | Set up, land and ingest, then stop. Fast: `HELIOS_LAND_GAP=0 HELIOS_QUIET_SECONDS=2` |
 | `python -m helios status` | Every delivery and why any failed: where a person looks first |
 | `python -m helios rebuild` | Drop every derived table and rebuild it from the buckets |
@@ -37,12 +37,12 @@ On the host (Python 3.11, `pip install -r requirements.txt`, with `docker compos
 
 Python, Postgres and an S3 stand-in, nothing else. Postgres because the exercise centres on the database: partitioning, constraints, row-level security, triggers and per-user grants let the database itself make things impossible, instead of the code promising to be careful. The S3 stand-in is moto, not MinIO: MinIO no longer publishes images, and moto enforces real AWS IAM policies, so the lab's write-only policy is the JSON production would use and a test proves it.
 
-The map of modules, the identity wall and clinic isolation are in [docs/architecture.md](docs/architecture.md); terms in [GLOSSARY.md](GLOSSARY.md); hard-to-reverse choices in [docs/adr/](docs/adr/); 31 smaller choices, each with its reason, in [notes/small-decisions.md](notes/small-decisions.md). In short:
+The map of modules, the identity wall and clinic isolation are in [docs/architecture.md](docs/architecture.md); terms in [GLOSSARY.md](GLOSSARY.md); hard-to-reverse choices in [docs/adr/](docs/adr/); 32 smaller choices, each with its reason, in [notes/small-decisions.md](notes/small-decisions.md). In short:
 
 1. **Landing** sweeps the lab's bucket, decides when a delivery is complete (note 3 below), pins the exact object version of every file, and hands it to ingest once.
 2. **Ingest** lands a delivery in one transaction or not at all. The 2,007-column file becomes one row per well, analyte and unit. **pgML is canonical** (what a clinic reads, with its limits); **SIG is kept beside it**, because it is present in every passing well, tells "below the limit" from "not measured", and is the model's input. A blank pgML carries its reason (`below_llod` or `failed_well`), and the database refuses a blank without one. Values above the ULOD and SIG within 5% of `sig_max_4pl` are flagged. Clinic files are split: identifying details go encrypted into the identity store, everything else into the registry.
 3. **The age model** is trained from the research cohort, frozen into `models/<version>.json`, and predicts with plain arithmetic on stored numbers, so a library upgrade can't change an old version's results. Each result also stores the rule values it was scored under and a fingerprint of the scoring code, so it can be reproduced after either changes; the rule values are part of its ID.
-4. **Scoring** gives every draw a result per model version and never touches an existing one. Plate effects are measured from the 16 reference materials, never corrected: a plate's offset is the median of each material's predicted age on that plate minus on the D1 plates (P1-A +0.09, P1-B -0.09, **P2-A +6.08**, P2-B -0.29 years). Comparing two draws needs their offsets within 1.5 years, and a change needs at least 3 years of gap movement. Result: exactly **PT-1014, PT-1020 and PT-1043** change; PT-1026's 6.4-year jump is the P2-A plate, reported as "can't compare".
+4. **Scoring** gives every draw a result per model version and never touches an existing one. Plate effects are measured from the 16 reference materials, never corrected: a plate's offset is the median of each material's predicted age on that plate minus on the D1 plates (P1-A +0.09, P1-B -0.09, **P2-A +6.08**, P2-B -0.29 years). Comparing two draws needs their offsets within 1.5 years, and a change needs at least 3 years of gap movement. Result: exactly **PT-1014, PT-1020 and PT-1043** change; PT-1026's 6.4-year jump is the P2-A plate, reported as "can't compare". A result is **low confidence** for slow transit, hemolysis, a plate reading over 1.5 years from D1, or a saturated SIG among the model's inputs (the brief: near the ceiling a value is "compressed and unreliable"). Today no result trips the last one: all 20 analytes that ever saturate get zero weight in the model.
 5. **The API** serves a patient's report and any single result with its provenance. The product rules live in one file, [helios/rules.py](helios/rules.py).
 
 ### The database: layout, the impossible, and write speed

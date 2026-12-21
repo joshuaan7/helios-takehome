@@ -96,3 +96,26 @@ def test_a_different_rule_gives_a_different_result_id():
 def test_a_single_result_carries_nothing_that_can_change_later(scored):
     (result_id,) = scored.execute("SELECT result_id FROM results.result LIMIT 1").fetchone()
     assert "draw_number" not in report.single_result(scored, result_id)   # shifts if an earlier draw lands late
+
+
+def test_a_saturated_model_input_makes_a_result_low_confidence(scored, monkeypatch):
+    """The brief: a SIG near the curve's ceiling is "compressed and unreliable". No input the model
+    weighs is saturated in today's data, so flag one, inside a transaction that is rolled back."""
+    model = models.load("age-v1")
+    samples = [k for (k,) in scored.execute("SELECT sample_key FROM assay.sample WHERE kind = 'patient' AND passed_qc")]
+    assert scoring._saturated_inputs(scored, model, samples) == set()      # today: none
+
+    with db.connect("admin") as admin:
+        with admin.transaction(force_rollback=True):
+            admin.execute("""
+                UPDATE assay.measurement SET saturated = true WHERE sample_key = %s AND unit = 'SIG'
+                AND analyte_key = (SELECT analyte_key FROM assay.analyte WHERE analyte_name = %s)
+            """, (samples[0], model.inputs[0]))
+            assert scoring._saturated_inputs(admin, model, samples) == {samples[0]}
+            fresh = models.load("age-v1")
+            fresh.version = "age-saturation-check"                          # a version no draw has a result for
+            monkeypatch.setattr(scoring.models, "load", lambda version: fresh)
+            scoring.score(admin, fresh.version)
+            reasons = admin.execute("SELECT low_confidence_reasons FROM results.result WHERE sample_key = %s "
+                                    "AND model_version = %s", (samples[0], fresh.version)).fetchone()[0]
+            assert "saturated_input" in reasons
