@@ -1,0 +1,144 @@
+{
+  "patient_ref": "PT-1026",
+  "model_version": "age-v1",
+  "result_id": "res_425d80bc7f6fc21f354ad319",
+  "draw_number": 2,
+  "drawn_at": "2026-06-11T04:00:00+00:00",
+  "status": "measured",
+  "message": null,
+  "biological_age": {
+    "value": 72.08,
+    "unit": "years"
+  },
+  "interval_80": {
+    "low": 67.2,
+    "high": 76.87,
+    "unit": "years"
+  },
+  "chronological_age": {
+    "value": 69.39,
+    "unit": "years"
+  },
+  "age_gap": {
+    "value": 2.69,
+    "unit": "years"
+  },
+  "gap_percentile": {
+    "value": 77.3,
+    "unit": "percentile",
+    "cohort_version": "cohort-f7736035681b"
+  },
+  "qc": {
+    "low_confidence": true,
+    "reasons": [
+      "plate_reads_unlike_baseline"
+    ],
+    "age_unconfirmed": false
+  },
+  "plate": {
+    "delivery_id": "D2",
+    "plate_id": "P2-A",
+    "reference_offset": {
+      "value": 6.08,
+      "unit": "years"
+    }
+  },
+  "provenance": {
+    "model": {
+      "version": "age-v1",
+      "artifact_sha256": "d3e79e727894bc416cd97ed1af652b64898685ee7759f07a183e3520edc4db65",
+      "code_version": "ddf499c959877e6ef9061c0a0cd23c18d5ba689a",
+      "held_out_mae": {
+        "value": 2.86,
+        "unit": "years"
+      },
+      "interval_coverage": {
+        "value": 81.2,
+        "unit": "percent"
+      }
+    },
+    "cohort": {
+      "version": "cohort-f7736035681b",
+      "bucket": "helios-research",
+      "key": "cohort_results.csv",
+      "object_version": "952e7166-7210-4017-8aaa-bfe03994b634",
+      "sha256": "f7736035681b630db37adc31790318cae00159d2bbd748ae4c6a874446a19a22"
+    },
+    "lab_objects": [
+      {
+        "role": "delivery",
+        "bucket": "helios-lab-dropbox",
+        "key": "LAB-01/D2/analytes.csv",
+        "version_id": "135c45a1-b87d-4cb3-958d-63cc69267983",
+        "sha256": "519b529a8371856cc9d36099d85f03f257e2f2b9ec5eee98d5394d8820738c41"
+      },
+      {
+        "role": "delivery",
+        "bucket": "helios-lab-dropbox",
+        "key": "LAB-01/D2/manifest.json",
+        "version_id": "f6f99161-0283-4e91-9a9b-614704034b32",
+        "sha256": "a4998f86f564686a9d2b10cfaabd78bb3ebeb54b312877e18741f49fa112c0bb"
+      },
+      {
+        "role": "delivery",
+        "bucket": "helios-lab-dropbox",
+        "key": "LAB-01/D2/results.csv",
+        "version_id": "dc9cf3c4-1124-41c7-badb-4476601cbbb0",
+        "sha256": "78ff193524f04df321b08d8806ff9121ec3543d347ae5bc1b11614ac97fc87d3"
+      },
+      {
+        "role": "delivery",
+        "bucket": "helios-lab-dropbox",
+        "key": "LAB-01/D2/samples.csv",
+        "version_id": "af51f48e-8fcd-45a7-8667-267cfb65e5af",
+        "sha256": "287590cc1140d4c8645ed93703eae9ab1614b7526a20e1a13dd63e4accc4c97a"
+      },
+      {
+        "role": "reference_baseline",
+        "bucket": "helios-lab-dropbox",
+        "key": "LAB-01/D1/analytes.csv",
+        "version_id": "77b59627-a1b8-432b-8641-118c0a6c0b46",
+        "sha256": "519b529a8371856cc9d36099d85f03f257e2f2b9ec5eee98d5394d8820738c41"
+      },
+      {
+        "role": "reference_baseline",
+        "bucket": "helios-lab-dropbox",
+        "key": "LAB-01/D1/manifest.json",
+        "version_id": "0c04b9f8-d7d8-41c6-8cec-55418866e7ca",
+        "sha256": "925ec9433bae51d6f5ecdbcdc8d02c4716f1c3b3e5e70a2a43a1355ff95109fc"
+      },
+      {
+        "role": "reference_baseline",
+        "bucket": "helios-lab-dropbox",
+        "key": "LAB-01/D1/results.csv",
+        "version_id": "a8b25dfa-a965-4bd7-95f9-8ad332106ab9",
+        "sha256": "7066ce533e062a0c89cbdcbff802d12e95087b001d7922bbf5fee5da4163dc4e"
+      },
+      {
+        "role": "reference_baseline",
+        "bucket": "helios-lab-dropbox",
+        "key": "LAB-01/D1/samples.csv",
+        "version_id": "93b13c0d-ddac-414f-8c3a-aaf599508591",
+        "sha256": "5846bea24768b1194d8e6fc09f4bd5beb9870d34395df0d048b14bdca0f5cfd6"
+      }
+    ],
+    "chronological_age_from": [
+      {
+        "key": "observations.ndjson",
+        "version_id": "09a838e9-5a1d-4a26-b205-a624dd84a305"
+      },
+      {
+        "key": "orders.csv",
+        "version_id": "1d5807a1-787e-464c-9357-27c18d02c232"
+      },
+      {
+        "key": "questionnaire.csv",
+        "version_id": "65f5825f-b1b8-412c-807c-1fa47aac6100"
+      }
+    ],
+    "plate_offset": {
+      "baseline_delivery": "D1",
+      "reference_materials": 16
+    }
+  }
+}

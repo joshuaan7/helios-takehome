@@ -96,3 +96,49 @@ def patient_report(conn, patient_ref, model_version):
         "trajectory": trajectory,
         "comparisons": [compare(a, b) for a, b in zip(trajectory, trajectory[1:])],
     }
+
+
+def single_result(conn, result_id):
+    """One result, which never changes, with its provenance back to the source objects.
+    None when there is no such result for this connection."""
+    row = conn.execute("""
+        SELECT r.result_id, d.drawn_at, r.status, r.chronological_age, r.biological_age, r.interval_low,
+               r.interval_high, r.age_gap, r.gap_percentile, r.cohort_version, r.plate_id, r.plate_offset,
+               r.low_confidence, r.low_confidence_reasons, r.age_unconfirmed, s.delivery_id,
+               r.patient_ref, r.model_version, d.age_sources,
+               (SELECT count(*) FROM results.result r2 JOIN assay.draw d2 ON d2.draw_key = r2.draw_key
+                WHERE r2.patient_ref = r.patient_ref AND r2.model_version = r.model_version
+                  AND d2.drawn_at <= d.drawn_at),
+               m.artifact_sha256, m.code_version, m.held_out_mae, m.interval_coverage, m.cohort_bucket,
+               m.cohort_key, m.cohort_object_version, m.cohort_sha256, o.baseline_delivery, o.materials
+        FROM results.result r
+        JOIN assay.draw d USING (draw_key)
+        JOIN assay.sample s USING (sample_key)
+        JOIN results.model m USING (model_version)
+        JOIN results.plate_offset o ON o.model_version = r.model_version AND o.plate_id = r.plate_id
+        WHERE r.result_id = %s
+    """, (result_id,)).fetchone()
+    if row is None:
+        return None
+    (patient, version, age_sources, draw_number, artifact, code, mae, coverage, c_bucket, c_key, c_version,
+     c_sha, baseline, materials) = row[16:]
+    inputs = conn.execute("""
+        SELECT i.role, i.bucket, i.key, i.version_id, o.sha256 FROM results.result_input i
+        JOIN assay.source_object o USING (bucket, key, version_id)
+        WHERE i.result_id = %s ORDER BY i.role, i.key
+    """, (result_id,)).fetchall()
+    return {
+        "patient_ref": patient,
+        "model_version": version,
+        **_result(row[:16], draw_number),
+        "provenance": {
+            "model": {"version": version, "artifact_sha256": artifact, "code_version": code,
+                      "held_out_mae": _years(mae), "interval_coverage": {"value": round(100 * float(coverage), 1), "unit": "percent"}},
+            "cohort": {"version": row[9], "bucket": c_bucket, "key": c_key, "object_version": c_version,
+                       "sha256": c_sha},
+            "lab_objects": [{"role": r, "bucket": b, "key": k, "version_id": v, "sha256": h}
+                            for r, b, k, v, h in inputs],
+            "chronological_age_from": [{"key": k, "version_id": v} for k, v in sorted(age_sources.items())],
+            "plate_offset": {"baseline_delivery": baseline, "reference_materials": materials},
+        },
+    }

@@ -43,7 +43,7 @@ Each module has a small interface and hides a lot. If you can describe it in one
 | **model** | `train(version)` writes `models/<version>.json` once; `load(version)` gives `predict`, `interval`, `percentile` | Features, blank handling, nested participant-grouped validation, the conformal interval, each version's recipe (v2's age-bias correction), the frozen cohort gaps. Prediction is plain arithmetic on stored numbers |
 | **scoring** | `score(conn, version)`: give every draw without a result for that version one; never touch existing ones | Plate offsets from the reference materials, low-confidence rules, which well a re-run draw is read from, result IDs as fingerprints of their inputs. The age-v2 backfill is just `score(conn, "age-v2")` |
 | **report** | `patient_report(conn, patient, version)` | The two product rules: comparable within 1.5 years of plate offset, change only at 3 years or more; units on every number |
-| **api** | Two GETs: a patient's report, a single result | Turning a clinic key into a clinic, the 404 that looks the same for "not yours" and "doesn't exist" |
+| **api** | `GET /patients/{ref}/report[?model=]`, `GET /results/{id}` | Handing the clinic key to the database, the 404 that looks the same for "not yours" and "doesn't exist", 401 for an unknown key |
 
 One command (`python -m helios demo`) runs it all: start the services, land the data, sweep until the deliveries settle, train v1, score, train v2, backfill, serve.
 
@@ -63,7 +63,7 @@ The brief: the model and analytics code "cannot reach identifying details at all
 
 ## Clinic isolation, below the endpoint
 
-Each request carries a clinic key. The API opens a database transaction as a user that has row-level security on every patient-scoped table, and tells the database which clinic this is. The database then shows only that clinic's rows, whatever query an endpoint runs. A buggy endpoint that forgets to filter by clinic still sees only its own clinic's patients, which is the brief's "one buggy endpoint shouldn't be enough". Another clinic's patient and a patient that doesn't exist both come back as nothing, so both get the same 404.
+Each request carries its clinic's secret key in the `X-Clinic-Key` header. The API opens a transaction as `helios_api` and hands the key to the database (`set_config`, this transaction only). A database function, `api.clinic()`, hashes it and looks the clinic up in a table the API user can't read; row-level security on patients, draws, samples, results and result inputs compares every row against it. So any query, including one from an endpoint that forgot to filter by clinic, sees only that clinic's rows; with no key it sees nothing; and buggy code can't claim another clinic by setting an ID, because it would need that clinic's secret (tested in `tests/test_api.py`). Another clinic's patient and a patient that doesn't exist both come back as nothing, so both get the same 404, byte for byte. The API's user also can't read measurements, the unmatched-questionnaire list or anything in the identity schema: a report and a result's provenance need none of them.
 
 ## The lab's access
 

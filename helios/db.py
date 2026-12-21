@@ -33,6 +33,8 @@ def wait_until_up(timeout=60):
 
 def rebuild():
     """Drop and recreate every schema from db/*.sql, in file order. Derived data is rebuilt from the buckets."""
+    from helios import clinic_keys
     with connect("admin", autocommit=True) as conn:
         for path in sorted(SQL_DIR.glob("*.sql")):
             conn.execute(path.read_text())
+        clinic_keys.install(conn)

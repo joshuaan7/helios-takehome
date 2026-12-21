@@ -7,6 +7,8 @@
   setup     buckets, keys and database schema only
   train V   train model version V (e.g. age-v1) into models/V.json; refuses to overwrite one
   backfill V  give every draw a result from model version V, timed; never touches other versions
+  serve     the clinic API on port 8000 (keys in .state/clinic-keys.json)
+  payloads  fetch PT-1014's and PT-1026's age-v1 reports through the API into docs/payloads/
   check     show what each database user can and cannot reach
 """
 import argparse
@@ -91,21 +93,51 @@ def train(version):
     model.train(version, storage_setup.s3("research"), llod)
 
 
+def serve():
+    import uvicorn
+    from helios import clinic_keys
+    log.info("clinic API on http://localhost:8000; each clinic's X-Clinic-Key is in .state/clinic-keys.json "
+             "(%s)", ", ".join(sorted(clinic_keys.keys())))
+    uvicorn.run("helios.api:app", host="0.0.0.0", port=8000, log_level="warning")
+
+
+def payloads():
+    """The README's two reports, fetched through the API exactly as each patient's clinic would."""
+    import json
+    from fastapi.testclient import TestClient
+    from helios import api, clinic_keys
+    client, keys = TestClient(api.app), clinic_keys.keys()
+    out = config.ROOT / "docs" / "payloads"
+    out.mkdir(parents=True, exist_ok=True)
+    for patient in ("PT-1014", "PT-1026"):
+        for clinic, key in keys.items():   # only the patient's own clinic gets anything but a 404
+            r = client.get(f"/patients/{patient}/report", headers={"X-Clinic-Key": key})
+            if r.status_code == 200:
+                (out / f"{patient}.report.age-v1.json").write_text(json.dumps(r.json(), indent=2) + "\n",
+                                                                   encoding="utf-8", newline="\n")
+                result = client.get(f"/results/{r.json()['current']['result_id']}", headers={"X-Clinic-Key": key})
+                (out / f"{patient}.result.age-v1.json").write_text(json.dumps(result.json(), indent=2) + "\n",
+                                                                   encoding="utf-8", newline="\n")
+                log.info("%s: report and current result from clinic %s", patient, clinic)
+
+
 def demo():
     run_pipeline()
+    serve()
 
 
 def main():
     pipeline.setup_logging()
     parser = argparse.ArgumentParser(prog="python -m helios")
     parser.add_argument("command", choices=["demo", "pipeline", "status", "rebuild", "setup", "check", "train",
-                                            "backfill"])
+                                            "backfill", "serve", "payloads"])
     parser.add_argument("version", nargs="?")
     args = parser.parse_args()
     if args.command in ("train", "backfill"):
         version = args.version or parser.error(f"{args.command} needs a model version, e.g. age-v2")
         return train(version) if args.command == "train" else pipeline.backfill(version)
-    {"demo": demo, "pipeline": run_pipeline, "status": status, "rebuild": rebuild, "setup": setup, "check": check}[
+    {"demo": demo, "pipeline": run_pipeline, "status": status, "rebuild": rebuild, "setup": setup, "check": check,
+     "serve": serve, "payloads": payloads}[
         args.command]()
 
 

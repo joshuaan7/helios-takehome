@@ -1,0 +1,167 @@
+{
+  "patient_ref": "PT-1026",
+  "model_version": "age-v1",
+  "current": {
+    "result_id": "res_425d80bc7f6fc21f354ad319",
+    "draw_number": 2,
+    "drawn_at": "2026-06-11T04:00:00+00:00",
+    "status": "measured",
+    "message": null,
+    "biological_age": {
+      "value": 72.08,
+      "unit": "years"
+    },
+    "interval_80": {
+      "low": 67.2,
+      "high": 76.87,
+      "unit": "years"
+    },
+    "chronological_age": {
+      "value": 69.39,
+      "unit": "years"
+    },
+    "age_gap": {
+      "value": 2.69,
+      "unit": "years"
+    },
+    "gap_percentile": {
+      "value": 77.3,
+      "unit": "percentile",
+      "cohort_version": "cohort-f7736035681b"
+    },
+    "qc": {
+      "low_confidence": true,
+      "reasons": [
+        "plate_reads_unlike_baseline"
+      ],
+      "age_unconfirmed": false
+    },
+    "plate": {
+      "delivery_id": "D2",
+      "plate_id": "P2-A",
+      "reference_offset": {
+        "value": 6.08,
+        "unit": "years"
+      }
+    }
+  },
+  "trajectory": [
+    {
+      "result_id": "res_f641e73f6cc9e931594e85ac",
+      "draw_number": 1,
+      "drawn_at": "2026-02-05T18:00:00+00:00",
+      "status": "measured",
+      "message": null,
+      "biological_age": {
+        "value": 65.37,
+        "unit": "years"
+      },
+      "interval_80": {
+        "low": 60.49,
+        "high": 70.16,
+        "unit": "years"
+      },
+      "chronological_age": {
+        "value": 69.05,
+        "unit": "years"
+      },
+      "age_gap": {
+        "value": -3.68,
+        "unit": "years"
+      },
+      "gap_percentile": {
+        "value": 13.9,
+        "unit": "percentile",
+        "cohort_version": "cohort-f7736035681b"
+      },
+      "qc": {
+        "low_confidence": false,
+        "reasons": [],
+        "age_unconfirmed": false
+      },
+      "plate": {
+        "delivery_id": "D1",
+        "plate_id": "P1-B",
+        "reference_offset": {
+          "value": -0.09,
+          "unit": "years"
+        }
+      }
+    },
+    {
+      "result_id": "res_425d80bc7f6fc21f354ad319",
+      "draw_number": 2,
+      "drawn_at": "2026-06-11T04:00:00+00:00",
+      "status": "measured",
+      "message": null,
+      "biological_age": {
+        "value": 72.08,
+        "unit": "years"
+      },
+      "interval_80": {
+        "low": 67.2,
+        "high": 76.87,
+        "unit": "years"
+      },
+      "chronological_age": {
+        "value": 69.39,
+        "unit": "years"
+      },
+      "age_gap": {
+        "value": 2.69,
+        "unit": "years"
+      },
+      "gap_percentile": {
+        "value": 77.3,
+        "unit": "percentile",
+        "cohort_version": "cohort-f7736035681b"
+      },
+      "qc": {
+        "low_confidence": true,
+        "reasons": [
+          "plate_reads_unlike_baseline"
+        ],
+        "age_unconfirmed": false
+      },
+      "plate": {
+        "delivery_id": "D2",
+        "plate_id": "P2-A",
+        "reference_offset": {
+          "value": 6.08,
+          "unit": "years"
+        }
+      }
+    }
+  ],
+  "comparisons": [
+    {
+      "earlier_result_id": "res_f641e73f6cc9e931594e85ac",
+      "later_result_id": "res_425d80bc7f6fc21f354ad319",
+      "plate_offsets": {
+        "earlier": {
+          "value": -0.09,
+          "unit": "years"
+        },
+        "later": {
+          "value": 6.08,
+          "unit": "years"
+        }
+      },
+      "comparable_within": {
+        "value": 1.5,
+        "unit": "years"
+      },
+      "change_at_least": {
+        "value": 3.0,
+        "unit": "years"
+      },
+      "age_gap_change": null,
+      "plate_offset_difference": {
+        "value": 6.17,
+        "unit": "years"
+      },
+      "verdict": "not_comparable",
+      "why": "The reference materials read 6.2 years apart on the two plates, more than 1.5: a difference between these draws could be the plate, not the patient."
+    }
+  ]
+}

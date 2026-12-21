@@ -3,6 +3,7 @@
 --   identity  encrypted names, emails, dates of birth, free text; the audit log
 --   assay     deliveries, samples, draws, measurements (no identifying details)
 --   results   biological ages; rows are added, never changed
+--   api       clinic key hashes, readable only through api.clinic()
 --
 -- helios_model and helios_api have no key to identity at all: a query there fails with
 -- "permission denied", however the code is written.
@@ -20,13 +21,14 @@ BEGIN
   END IF;
 END $$;
 
-DROP SCHEMA IF EXISTS identity, assay, results CASCADE;
+DROP SCHEMA IF EXISTS identity, assay, results, api CASCADE;
 CREATE SCHEMA identity;
 CREATE SCHEMA assay;
 CREATE SCHEMA results;
+CREATE SCHEMA api;       -- which clinic a request is; see 50_api.sql
 
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
-REVOKE ALL ON SCHEMA identity, assay, results FROM PUBLIC;
+REVOKE ALL ON SCHEMA identity, assay, results, api FROM PUBLIC;
 
 GRANT USAGE ON SCHEMA identity TO helios_ingest;
 GRANT USAGE ON SCHEMA assay TO helios_ingest, helios_model, helios_api;
