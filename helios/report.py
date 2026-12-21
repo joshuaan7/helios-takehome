@@ -1,5 +1,6 @@
-"""A patient's report: what a clinic sees. Built only from stored results, so it never changes
-for the same model version.
+"""A patient's report: what a clinic sees. Built only from stored results, which never change.
+The verdict between two draws is worked out here when the report is read, with today's rules.py:
+change a threshold and past reports change with it, so ship that with notice, like a model.
 
 Two product rules decide what a change between draws means (their values are in rules.py):
   - Two draws are comparable only when their plates' reference materials read within
