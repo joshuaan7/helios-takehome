@@ -89,3 +89,16 @@ def test_every_derived_table_rebuilds_from_the_bucket_with_the_same_results(clin
     after = snapshot(conn)
     before.pop("access_log"), after.pop("access_log")   # the rebuild's own reads are logged, as they should be
     assert after == before
+
+
+def test_a_draw_records_the_clinic_file_versions_its_age_came_from(clinic, lab, conn):
+    s3 = storage_setup.s3("fixture")
+    orders = (config.DATA / "clinic-orders" / "orders.csv").read_bytes()
+    for _ in range(5):                                 # the clinic re-sends its orders file
+        newest = s3.put_object(Bucket=config.BUCKETS["orders"], Key="orders.csv", Body=orders,
+                               ChecksumAlgorithm="SHA256")["VersionId"]
+        pipeline.sweep_once(conn)                      # each version is loaded in turn
+    lab("D1")
+    pipeline.sweep_once(conn)
+    recorded = {s["orders.csv"] for (s,) in conn.execute("SELECT age_sources FROM assay.draw")}
+    assert recorded == {newest}                        # the version the vault holds, not a random one

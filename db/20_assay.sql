@@ -142,6 +142,5 @@ CREATE TABLE assay.unmatched_intake (
 );
 
 GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA assay TO helios_ingest;
-GRANT UPDATE ON assay.delivery TO helios_ingest;
 GRANT UPDATE (draw_number) ON assay.draw TO helios_ingest;   -- only to renumber after a late, earlier draw
 GRANT SELECT ON ALL TABLES IN SCHEMA assay TO helios_model, helios_api;

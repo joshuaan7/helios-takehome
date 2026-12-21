@@ -1,8 +1,10 @@
 """Results: one biological age per draw, never changed, always traceable to its inputs."""
+from datetime import datetime, timezone
+
 import psycopg
 import pytest
 
-from helios import db, report, scoring
+from helios import db, model as models, report, rules, scoring
 
 
 def test_a_failed_well_is_not_measurable_never_a_number(scored):
@@ -27,7 +29,7 @@ def test_a_result_with_no_record_of_its_inputs_is_impossible(scored):
                 INSERT INTO results.result SELECT 'res_no_inputs', 'age-test', draw_key, sample_key, patient_ref,
                     clinic_id, status, chronological_age, biological_age, interval_low, interval_high, age_gap,
                     gap_percentile, cohort_version, plate_id, plate_offset, low_confidence,
-                    low_confidence_reasons, age_unconfirmed
+                    low_confidence_reasons, age_unconfirmed, rules, scoring_code_sha256
                 FROM results.result WHERE model_version = 'age-v1' LIMIT 1;
             """)
 
@@ -72,3 +74,25 @@ def test_the_v2_backfill_never_touches_a_v1_result(scored):
     assert v1() == before
     assert added == len(before) == 120          # every draw (PT-1009's failed well too), under its own version
     assert scoring.score(scored, "age-v2")[0] == 0                              # and only once
+
+
+def test_a_result_records_the_rules_and_code_it_was_scored_with(scored):
+    (result_id,) = scored.execute("SELECT result_id FROM results.result WHERE model_version = 'age-v1' "
+                                  "AND status = 'measured' LIMIT 1").fetchone()
+    provenance = report.single_result(scored, result_id)["provenance"]
+    assert provenance["rules"]["max_transit"] == {"value": 48, "unit": "hours"}
+    assert len(provenance["scoring_code_sha256"]) == 64
+
+
+def test_a_different_rule_gives_a_different_result_id():
+    same = dict(rules.recorded())
+    looser = same | {"max_transit": {"value": 72, "unit": "hours"}}
+    args = ("PT-1000", datetime(2026, 2, 1, tzinfo=timezone.utc), 41.5, False, "LAB-01/D1", "P1-A", "A1", [])
+    model = models.load("age-v1")
+    assert scoring._result_id(model, same, *args) == scoring._result_id(model, dict(same), *args)
+    assert scoring._result_id(model, same, *args) != scoring._result_id(model, looser, *args)
+
+
+def test_a_single_result_carries_nothing_that_can_change_later(scored):
+    (result_id,) = scored.execute("SELECT result_id FROM results.result LIMIT 1").fetchone()
+    assert "draw_number" not in report.single_result(scored, result_id)   # shifts if an earlier draw lands late

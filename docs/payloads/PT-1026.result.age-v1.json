@@ -1,8 +1,7 @@
 {
   "patient_ref": "PT-1026",
   "model_version": "age-v1",
-  "result_id": "res_1585a794d785f28e8bf07709",
-  "draw_number": 2,
+  "result_id": "res_a6e04aab7d97fe7a778ffc5e",
   "drawn_at": "2026-06-11T04:00:00+00:00",
   "status": "measured",
   "message": null,
@@ -69,76 +68,96 @@
         "role": "delivery",
         "bucket": "helios-lab-dropbox",
         "key": "LAB-01/D2/analytes.csv",
-        "version_id": "2ee75259-de15-40cd-9444-bd87d61aec82",
+        "version_id": "9b4beeee-8ed3-4751-9dc0-fa1395b73e12",
         "sha256": "519b529a8371856cc9d36099d85f03f257e2f2b9ec5eee98d5394d8820738c41"
       },
       {
         "role": "delivery",
         "bucket": "helios-lab-dropbox",
         "key": "LAB-01/D2/manifest.json",
-        "version_id": "f9f96a0b-95c9-40cb-83cf-1334b0168648",
+        "version_id": "5dc711a8-d1ef-4a21-b034-3905e20d98d9",
         "sha256": "a4998f86f564686a9d2b10cfaabd78bb3ebeb54b312877e18741f49fa112c0bb"
       },
       {
         "role": "delivery",
         "bucket": "helios-lab-dropbox",
         "key": "LAB-01/D2/results.csv",
-        "version_id": "c1c90b40-55a6-403c-bfff-ead0c39ee65b",
+        "version_id": "a1b4b24e-c45c-45ac-9b29-053f61474ee6",
         "sha256": "78ff193524f04df321b08d8806ff9121ec3543d347ae5bc1b11614ac97fc87d3"
       },
       {
         "role": "delivery",
         "bucket": "helios-lab-dropbox",
         "key": "LAB-01/D2/samples.csv",
-        "version_id": "598851f3-c2ae-4301-b83b-04c8bf5ab0e2",
+        "version_id": "eed436e0-acca-48f8-a377-1040afe7d37c",
         "sha256": "287590cc1140d4c8645ed93703eae9ab1614b7526a20e1a13dd63e4accc4c97a"
       },
       {
         "role": "reference_baseline",
         "bucket": "helios-lab-dropbox",
         "key": "LAB-01/D1/analytes.csv",
-        "version_id": "85e3d981-f599-4b0c-b64b-43f3c2cc719d",
+        "version_id": "de031430-1d24-4b5d-bff5-a90883e6c64e",
         "sha256": "519b529a8371856cc9d36099d85f03f257e2f2b9ec5eee98d5394d8820738c41"
       },
       {
         "role": "reference_baseline",
         "bucket": "helios-lab-dropbox",
         "key": "LAB-01/D1/manifest.json",
-        "version_id": "2c2fb223-5970-40fb-aa71-4f541ebaf68a",
+        "version_id": "413fa024-7c42-4c42-911c-59dea4672f65",
         "sha256": "925ec9433bae51d6f5ecdbcdc8d02c4716f1c3b3e5e70a2a43a1355ff95109fc"
       },
       {
         "role": "reference_baseline",
         "bucket": "helios-lab-dropbox",
         "key": "LAB-01/D1/results.csv",
-        "version_id": "782080e0-a5e8-479f-81b7-78f1e4a74310",
+        "version_id": "4d7433db-ca6b-4e25-bee6-44a01b92904d",
         "sha256": "7066ce533e062a0c89cbdcbff802d12e95087b001d7922bbf5fee5da4163dc4e"
       },
       {
         "role": "reference_baseline",
         "bucket": "helios-lab-dropbox",
         "key": "LAB-01/D1/samples.csv",
-        "version_id": "36e8cded-8840-4c8c-9fb4-2a65d7c86a83",
+        "version_id": "4bf111cb-c552-4eb3-817d-2f2a88af9130",
         "sha256": "5846bea24768b1194d8e6fc09f4bd5beb9870d34395df0d048b14bdca0f5cfd6"
       }
     ],
     "chronological_age_from": [
       {
         "key": "observations.ndjson",
-        "version_id": "6b24ea8b-77a8-406c-9ed2-4de56df59668"
+        "version_id": "82414544-9705-42c7-b2d0-fa34434c91b5"
       },
       {
         "key": "orders.csv",
-        "version_id": "1185776f-8afc-4172-877a-2b45048e459d"
+        "version_id": "65b10f54-48b6-4be1-8ccc-44e2004e31c7"
       },
       {
         "key": "questionnaire.csv",
-        "version_id": "2d4be79c-df98-4250-9c3a-546ca493eaed"
+        "version_id": "17ef59da-1c4e-4309-9ce3-83f41fca84cb"
       }
     ],
     "plate_offset": {
       "baseline_delivery": "LAB-01/D1",
       "reference_materials": 16
-    }
+    },
+    "rules": {
+      "max_transit": {
+        "unit": "hours",
+        "value": 48
+      },
+      "rerun_read_from": "first passing well, in delivery order",
+      "comparable_within": {
+        "unit": "years",
+        "value": 1.5
+      },
+      "max_hemolysis_index": {
+        "unit": "index",
+        "value": 0.5
+      },
+      "min_reference_materials": {
+        "unit": "materials",
+        "value": 8
+      }
+    },
+    "scoring_code_sha256": "7f18261cd8053e2ab45c068e1e86bd6bf4ee8e56425fbb84e1a90122bcab8982"
   }
 }

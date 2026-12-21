@@ -57,6 +57,19 @@ def sync(s3, conn):
         log.info("loaded %s/%s", bucket, key)
 
 
+def loaded_versions(conn):
+    """{key: version_id} of the clinic files the vault now holds: the newest version loaded of
+    each, since loading a newer version overwrites what the older one stored."""
+    return dict(conn.execute("""
+        SELECT DISTINCT ON (key) key, version_id FROM assay.clinic_source ORDER BY key, loaded_at DESC
+    """).fetchall())
+
+
+def fingerprint(conn):
+    """Changes whenever a clinic file version is loaded: what a delivery waiting on an order waits for."""
+    return ",".join(f"{k}:{v}" for k, v in sorted(loaded_versions(conn).items()))
+
+
 def _loaded_any(conn, bucket, key):
     return conn.execute("SELECT 1 FROM assay.clinic_source WHERE bucket = %s AND key = %s",
                         (bucket, key)).fetchone() is not None

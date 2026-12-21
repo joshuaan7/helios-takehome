@@ -86,3 +86,31 @@ def test_a_delivery_ingest_rejects_fails_once_and_is_not_retried(lab, conn):
     assert "2006 columns" in d1.reason
     assert d1.objects == {}                     # nothing half-landed
     assert sweep(conn, on_complete=reject) == []  # same files: not tried again
+
+
+def test_a_delivery_waiting_on_an_order_is_retried_only_when_the_clinic_files_change(lab, conn):
+    tries = []
+
+    def not_ready(pinned, conn):
+        tries.append(pinned.delivery_id)
+        raise landing.DeliveryNotReady("1 samples name patients with no order yet")
+
+    clinic_files = ["orders, version 1"]
+
+    def look(now=None):
+        landing.sweep(storage_setup.s3("pipeline"), conn, now or datetime.now(timezone.utc), not_ready,
+                      depends_on=lambda conn: clinic_files[0])
+
+    lab("D1")
+    look()
+    look()
+    assert len(tries) == 1                      # nothing it waits on changed: not ingested again
+    assert landing.deliveries(conn)[0].state == "waiting"
+
+    look(now=later(landing.QUIET_PERIOD + timedelta(minutes=1)))
+    assert len(tries) == 1
+    assert landing.deliveries(conn)[0].state == "failed"   # still fails after the quiet period
+
+    clinic_files[0] = "orders, version 2"       # a new orders file arrives
+    look()
+    assert len(tries) == 2                      # now it is worth trying again

@@ -7,6 +7,8 @@ CREATE TABLE assay.delivery (
     reason          text,                 -- why it is waiting or failed, for a person to read
     last_object_at  timestamptz NOT NULL, -- newest object seen; drives the quiet period
     rejected_files  text,                 -- fingerprint of the files ingest rejected; never retried
+    waiting_on      text,                 -- the files and clinic files ingest last found not ready with;
+                                          -- tried again only when one of them changes
     changed_at      timestamptz NOT NULL,
     PRIMARY KEY (lab_id, delivery_id)
 );

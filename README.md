@@ -2,7 +2,7 @@
 
 A thin slice from the lab's bucket to a clinic's API. Deliveries land on their own, are checked complete, are stored once, are scored by a frozen age model, and are served to the clinic that ordered them and to no one else.
 
-**Time spent:** about 3 hours 45 minutes through this write-up, logged in [notes/time-log.md](notes/time-log.md).
+**Time spent:** about 4 hours through the write-up and a final code review, logged in [notes/time-log.md](notes/time-log.md).
 
 ## Run it
 
@@ -10,13 +10,13 @@ A thin slice from the lab's bucket to a clinic's API. Deliveries land on their o
 docker compose up --build
 ```
 
-That one command starts Postgres 17 and an S3 stand-in, runs the data's own `land.py`, picks up the deliveries, trains age-v1, scores every draw, trains age-v2, runs the v2 backfill, and serves the API on port 8000. It needs no cloud account. Each clinic's key is written to `.state/clinic-keys.json`:
+That one command starts Postgres 17 and an S3 stand-in, runs the data's own `land.py`, picks up the deliveries, scores every draw with age-v1, runs the age-v2 backfill, and serves the API on port 8000. It trains nothing: both models are the frozen files in `models/`, so every run scores with exactly the same model (`python -m helios train` makes a new version). It needs no cloud account. Each clinic's key is written to `.state/clinic-keys.json`:
 
 ```
 KEY=$(python -c "import json;print(json.load(open('.state/clinic-keys.json'))['C-014'])")
 curl -H "X-Clinic-Key: $KEY" localhost:8000/patients/PT-1014/report
 curl -H "X-Clinic-Key: $KEY" "localhost:8000/patients/PT-1014/report?model=age-v2"
-curl -H "X-Clinic-Key: $KEY" localhost:8000/results/res_4079d3087b37b18fe0668133
+curl -H "X-Clinic-Key: $KEY" localhost:8000/results/res_8dd17ac3c58bc689bcffb29e
 curl -H "X-Clinic-Key: $KEY" localhost:8000/patients/PT-1026/report   # C-031's patient: 404, same as a made-up ref
 ```
 
@@ -24,7 +24,7 @@ On the host (Python 3.11, `pip install -r requirements.txt`, with `docker compos
 
 | Command | What it does |
 |---|---|
-| `python -m pytest -q tests/` | 42 tests, about 70 s. They wipe the buckets and the database |
+| `python -m pytest -q tests/` | 47 tests, about 80 s. They wipe the buckets and the database |
 | `python -m helios pipeline` | Set up, land and ingest, then stop. Fast: `HELIOS_LAND_GAP=0 HELIOS_QUIET_SECONDS=2` |
 | `python -m helios status` | Every delivery and why any failed: where a person looks first |
 | `python -m helios rebuild` | Drop every derived table and rebuild it from the buckets |
@@ -37,11 +37,11 @@ On the host (Python 3.11, `pip install -r requirements.txt`, with `docker compos
 
 Python, Postgres and an S3 stand-in, nothing else. Postgres because the exercise centres on the database: partitioning, constraints, row-level security, triggers and per-user grants let the database itself make things impossible, instead of the code promising to be careful. The S3 stand-in is moto, not MinIO: MinIO no longer publishes images, and moto enforces real AWS IAM policies, so the lab's write-only policy is the JSON production would use and a test proves it.
 
-The map of modules, the identity wall and clinic isolation are in [docs/architecture.md](docs/architecture.md); terms in [GLOSSARY.md](GLOSSARY.md); hard-to-reverse choices in [docs/adr/](docs/adr/); 29 smaller choices, each with its reason, in [notes/small-decisions.md](notes/small-decisions.md). In short:
+The map of modules, the identity wall and clinic isolation are in [docs/architecture.md](docs/architecture.md); terms in [GLOSSARY.md](GLOSSARY.md); hard-to-reverse choices in [docs/adr/](docs/adr/); 31 smaller choices, each with its reason, in [notes/small-decisions.md](notes/small-decisions.md). In short:
 
 1. **Landing** sweeps the lab's bucket, decides when a delivery is complete (note 3 below), pins the exact object version of every file, and hands it to ingest once.
 2. **Ingest** lands a delivery in one transaction or not at all. The 2,007-column file becomes one row per well, analyte and unit. **pgML is canonical** (what a clinic reads, with its limits); **SIG is kept beside it**, because it is present in every passing well, tells "below the limit" from "not measured", and is the model's input. A blank pgML carries its reason (`below_llod` or `failed_well`), and the database refuses a blank without one. Values above the ULOD and SIG within 5% of `sig_max_4pl` are flagged. Clinic files are split: identifying details go encrypted into the identity store, everything else into the registry.
-3. **The age model** is trained from the research cohort, frozen into `models/<version>.json`, and predicts with plain arithmetic on stored numbers, so a library upgrade can't change an old version's results.
+3. **The age model** is trained from the research cohort, frozen into `models/<version>.json`, and predicts with plain arithmetic on stored numbers, so a library upgrade can't change an old version's results. Each result also stores the rule values it was scored under and a fingerprint of the scoring code, so it can be reproduced after either changes; the rule values are part of its ID.
 4. **Scoring** gives every draw a result per model version and never touches an existing one. Plate effects are measured from the 16 reference materials, never corrected: a plate's offset is the median of each material's predicted age on that plate minus on the D1 plates (P1-A +0.09, P1-B -0.09, **P2-A +6.08**, P2-B -0.29 years). Comparing two draws needs their offsets within 1.5 years, and a change needs at least 3 years of gap movement. Result: exactly **PT-1014, PT-1020 and PT-1043** change; PT-1026's 6.4-year jump is the P2-A plate, reported as "can't compare".
 5. **The API** serves a patient's report and any single result with its provenance. The product rules live in one file, [helios/rules.py](helios/rules.py).
 
@@ -97,7 +97,7 @@ The map of modules, the identity wall and clinic isolation are in [docs/architec
 |---|---|
 | Model, scoring or API code reading identifying details | They run as database users with no permission on the identity schema (a test logs in as each one). The values are ciphertext anyway, with per-patient keys from a key service they never get. Only age at draw crosses the wall, computed once at ingest |
 | Free text leaking into logs, errors or responses | Identifying values are wrapped from parsing in a type that prints `<redacted>`. Failure reasons name files, columns and counts, never values; any other crash records only the error's type. The brief's PHI test checks stdout, stderr and log files after a full run |
-| An unrecorded read | No user can read identity tables directly, not even ingest. The only door is one database function that returns a single encrypted value and writes who, what, when and why to the audit log in the same step. The log is insert-only (updates and deletes revoked and blocked by a trigger), in its own schema that rebuilds never drop |
+| An unrecorded read | No user can read identity tables directly, not even ingest. The only door is one database function that returns one field's encrypted values and writes who, what, when and why to the audit log in the same step. The log is insert-only (updates and deletes revoked and blocked by a trigger), in its own schema that rebuilds never drop |
 | One clinic seeing another's patients, even through a buggy endpoint | Row-level security tied to the clinic's **secret key**, not a clinic ID: the database hashes the key and filters every row. A query with no clinic filter still sees one clinic, and buggy code can't claim another clinic without its secret. Another clinic's patient and a made-up one get the same 404, byte for byte |
 | The lab doing more than delivering | Its key can only put new objects under `LAB-01/`: no reading, listing, deleting. Versioning keeps the original if it overwrites. Our pipeline reads with a separate key that can change nothing |
 | Holding data no clinic sent us | Questionnaires with no order (PT-1300, PT-1301) are not copied in; a list shows only that they are waiting |
@@ -114,7 +114,7 @@ Why the order: every patient has one; it is an exact date; it is the test requis
 
 **Noticing:** a sweep lists the bucket's object versions every few seconds. Nobody at Helios does anything. Production would add S3 event notifications for speed and keep the sweep as the safety net, since notifications can be lost.
 
-**Complete** means the newest manifest and every file it lists have arrived, each matching its declared size and SHA-256 (the manifest's hex compared to the checksum S3 stored at upload). Then it lands at once, pinned to the first matching version of each file, so D1's byte-identical second upload changes nothing, and D2 overtaking D1 doesn't matter. A file that doesn't match its fingerprint fails the delivery at once. An incomplete delivery waits and fails after a **quiet period** (no new file for 2 hours), so a slow delivery still making progress isn't failed and a silent one is caught within hours. D3 fails as "samples.csv declared in the manifest, not arrived". Failed is not final: if the file turns up, the next sweep lands it. A delivery ingest rejects fails once, in a rolled-back transaction, and is never retried with the same files. `python -m helios status` shows every delivery and why.
+**Complete** means the newest manifest and every file it lists have arrived, each matching its declared size and SHA-256 (the manifest's hex compared to the checksum S3 stored at upload). Then it lands at once, pinned to the first matching version of each file, so D1's byte-identical second upload changes nothing, and D2 overtaking D1 doesn't matter. A file that doesn't match its fingerprint fails the delivery at once. An incomplete delivery waits and fails after a **quiet period** (no new file for 2 hours), so a slow delivery still making progress isn't failed and a silent one is caught within hours. D3 fails as "samples.csv declared in the manifest, not arrived". Failed is not final: if the file turns up, the next sweep lands it. A delivery ingest rejects fails once, in a rolled-back transaction, and is never retried with the same files. One that names a patient with no order yet waits under the same quiet period, and is tried again only when its own files or a clinic file change, never on every sweep. `python -m helios status` shows every delivery and why.
 
 **What we'd ask the lab:**
 1. **Sign the manifest**, so we know the lab wrote it and its file list wasn't altered.
@@ -137,7 +137,7 @@ Why the order: every patient has one; it is an exact date; it is the test requis
 | S3 event notifications | A polling sweep every few seconds; production keeps it as the safety net |
 | OAuth, mutual TLS, rate limiting | Not evaluated; a hashed per-clinic key stands in |
 | Bounce to sender for unmatched questionnaires | The questionnaire file names no clinic. The has-an-order check is one function, so production can run it at upload |
-| A deletion-request command | Designed for (per-patient keys) but not built |
+| A command for a named person to read identity data, and a deletion-request command | Designed for (one more database user with the same single audited grant; per-patient keys make deletion a key deletion) but not built. Today only ingest reads identity data, to compute age at draw |
 | MinIO | No longer published; moto instead (above) |
 
 ## How I used AI tools
@@ -153,6 +153,7 @@ Generating a subsystem in ten minutes is only safe if something other than the g
 - **The audit log in a rebuilt schema.** Claude's first version put it where "rebuild every derived table" would wipe it. It moved to its own schema, with a test.
 - **Wrong facts about unmatched questionnaires,** a first-pass date-of-birth count that missed PT-1027, a scale test whose "random" months all landed in 3 of 24 partitions, and two wrong claims about how Q_A and Q_B grow (the measured plans showed otherwise): each caught on review and fixed.
 - **Claude's own gaps found by the architecture review:** Q_A returned no results, a product rule was written twice, and Q_B never used the index designed for it. All six findings fixed.
+- **Found by a final code review** (one reviewer against the brief, one against our own documents): a delivery waiting on an order was re-ingested every 5 seconds forever; results didn't record the rules they were scored under; a draw recorded a random version of a clinic file; a "never changes" result carried a draw number that can shift; and the docs described an audit command and a training step that don't exist. All fixed, the code ones with a test that fails without the fix.
 
 ## Report payloads (age-v1)
 
@@ -173,7 +174,7 @@ PT-1026's raw jump (+6.4 years) is as large as PT-1014's, and it is the plate.
   "patient_ref": "PT-1014",
   "model_version": "age-v1",
   "current": {
-    "result_id": "res_4079d3087b37b18fe0668133",
+    "result_id": "res_8dd17ac3c58bc689bcffb29e",
     "draw_number": 2,
     "drawn_at": "2026-06-17T14:00:00+00:00",
     "status": "measured",
@@ -216,7 +217,7 @@ PT-1026's raw jump (+6.4 years) is as large as PT-1014's, and it is the plate.
   },
   "trajectory": [
     {
-      "result_id": "res_fe313a2669b9573728465251",
+      "result_id": "res_33a16bef5a862a1c31d04ee0",
       "draw_number": 1,
       "drawn_at": "2026-02-04T21:00:00+00:00",
       "status": "measured",
@@ -258,7 +259,7 @@ PT-1026's raw jump (+6.4 years) is as large as PT-1014's, and it is the plate.
       }
     },
     {
-      "result_id": "res_4079d3087b37b18fe0668133",
+      "result_id": "res_8dd17ac3c58bc689bcffb29e",
       "draw_number": 2,
       "drawn_at": "2026-06-17T14:00:00+00:00",
       "status": "measured",
@@ -302,8 +303,8 @@ PT-1026's raw jump (+6.4 years) is as large as PT-1014's, and it is the plate.
   ],
   "comparisons": [
     {
-      "earlier_result_id": "res_fe313a2669b9573728465251",
-      "later_result_id": "res_4079d3087b37b18fe0668133",
+      "earlier_result_id": "res_33a16bef5a862a1c31d04ee0",
+      "later_result_id": "res_8dd17ac3c58bc689bcffb29e",
       "plate_offsets": {
         "earlier": {
           "value": 0.09,
@@ -346,7 +347,7 @@ PT-1026's raw jump (+6.4 years) is as large as PT-1014's, and it is the plate.
   "patient_ref": "PT-1026",
   "model_version": "age-v1",
   "current": {
-    "result_id": "res_1585a794d785f28e8bf07709",
+    "result_id": "res_a6e04aab7d97fe7a778ffc5e",
     "draw_number": 2,
     "drawn_at": "2026-06-11T04:00:00+00:00",
     "status": "measured",
@@ -391,7 +392,7 @@ PT-1026's raw jump (+6.4 years) is as large as PT-1014's, and it is the plate.
   },
   "trajectory": [
     {
-      "result_id": "res_8b68ece73f78589885e18f28",
+      "result_id": "res_aaba620299c3d92964cb53d9",
       "draw_number": 1,
       "drawn_at": "2026-02-05T18:00:00+00:00",
       "status": "measured",
@@ -433,7 +434,7 @@ PT-1026's raw jump (+6.4 years) is as large as PT-1014's, and it is the plate.
       }
     },
     {
-      "result_id": "res_1585a794d785f28e8bf07709",
+      "result_id": "res_a6e04aab7d97fe7a778ffc5e",
       "draw_number": 2,
       "drawn_at": "2026-06-11T04:00:00+00:00",
       "status": "measured",
@@ -479,8 +480,8 @@ PT-1026's raw jump (+6.4 years) is as large as PT-1014's, and it is the plate.
   ],
   "comparisons": [
     {
-      "earlier_result_id": "res_8b68ece73f78589885e18f28",
-      "later_result_id": "res_1585a794d785f28e8bf07709",
+      "earlier_result_id": "res_aaba620299c3d92964cb53d9",
+      "later_result_id": "res_a6e04aab7d97fe7a778ffc5e",
       "plate_offsets": {
         "earlier": {
           "value": -0.09,

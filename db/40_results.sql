@@ -51,6 +51,8 @@ CREATE TABLE results.result (
     low_confidence     boolean NOT NULL,
     low_confidence_reasons text[] NOT NULL,
     age_unconfirmed    boolean NOT NULL,
+    rules              jsonb NOT NULL,             -- the rule values it was scored under (rules.recorded())
+    scoring_code_sha256 text NOT NULL,             -- fingerprint of the code that scored it
     UNIQUE (draw_key, model_version),
     FOREIGN KEY (model_version, plate_id) REFERENCES results.plate_offset,
     FOREIGN KEY (draw_key, patient_ref, clinic_id) REFERENCES assay.draw (draw_key, patient_ref, clinic_id),

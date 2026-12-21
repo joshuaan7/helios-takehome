@@ -17,7 +17,7 @@ from datetime import date, datetime
 import numpy as np
 import pandas as pd
 
-from helios import vault
+from helios import clinic_ingest, vault
 from helios.landing import DeliveryNotReady, DeliveryRejected
 
 log = logging.getLogger(__name__)
@@ -139,8 +139,7 @@ def _draw(conn, s):
     if found:
         return found[0]
     age = vault.age_at_draw(conn, s["patient_ref"], drawn_at)
-    sources = {k: v for k, v in conn.execute(
-        "SELECT key, max(version_id) FROM assay.clinic_source GROUP BY key").fetchall()}
+    sources = clinic_ingest.loaded_versions(conn)
     # Numbered by when it was drawn, not when it landed: D2 can land before D1. A draw that
     # arrives late but was drawn earlier takes its place and shifts the later ones up.
     conn.execute("UPDATE assay.draw SET draw_number = draw_number + 1 WHERE patient_ref = %s AND drawn_at > %s",

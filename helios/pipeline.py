@@ -6,10 +6,9 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 from helios import clinic_ingest, config, db, ingest, landing, scoring, storage_setup
+from helios.rules import LIVE_MODEL   # what every newly landed draw is scored with; others arrive by backfill
 
 log = logging.getLogger(__name__)
-
-from helios.rules import LIVE_MODEL   # what every newly landed draw is scored with; others arrive by backfill
 
 
 def setup_logging():
@@ -25,7 +24,7 @@ def sweep_once(conn, now=None, quiet=landing.QUIET_PERIOD):
     s3 = storage_setup.s3("pipeline")
     clinic_ingest.sync(s3, conn)
     landing.sweep(s3, conn, now or datetime.now(timezone.utc),
-                  lambda pinned, c: ingest.ingest_delivery(s3, pinned, c), quiet)
+                  lambda pinned, c: ingest.ingest_delivery(s3, pinned, c), quiet, clinic_ingest.fingerprint)
 
 
 def watch(quiet=landing.QUIET_PERIOD, every=5, stop=lambda states: False):

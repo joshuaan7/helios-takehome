@@ -2,7 +2,7 @@
   "patient_ref": "PT-1026",
   "model_version": "age-v1",
   "current": {
-    "result_id": "res_1585a794d785f28e8bf07709",
+    "result_id": "res_a6e04aab7d97fe7a778ffc5e",
     "draw_number": 2,
     "drawn_at": "2026-06-11T04:00:00+00:00",
     "status": "measured",
@@ -47,7 +47,7 @@
   },
   "trajectory": [
     {
-      "result_id": "res_8b68ece73f78589885e18f28",
+      "result_id": "res_aaba620299c3d92964cb53d9",
       "draw_number": 1,
       "drawn_at": "2026-02-05T18:00:00+00:00",
       "status": "measured",
@@ -89,7 +89,7 @@
       }
     },
     {
-      "result_id": "res_1585a794d785f28e8bf07709",
+      "result_id": "res_a6e04aab7d97fe7a778ffc5e",
       "draw_number": 2,
       "drawn_at": "2026-06-11T04:00:00+00:00",
       "status": "measured",
@@ -135,8 +135,8 @@
   ],
   "comparisons": [
     {
-      "earlier_result_id": "res_8b68ece73f78589885e18f28",
-      "later_result_id": "res_1585a794d785f28e8bf07709",
+      "earlier_result_id": "res_aaba620299c3d92964cb53d9",
+      "later_result_id": "res_a6e04aab7d97fe7a778ffc5e",
       "plate_offsets": {
         "earlier": {
           "value": -0.09,

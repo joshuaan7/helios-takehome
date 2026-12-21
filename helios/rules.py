@@ -14,3 +14,13 @@ CHANGE_AT_LEAST_YEARS = 3.0
 MAX_TRANSIT_HOURS = 48
 MAX_HEMOLYSIS_INDEX = 0.5
 MIN_REFERENCE_MATERIALS = 8      # of 16, for a plate offset to mean anything
+
+
+def recorded():
+    """The rules scoring applies, as each result stores them: changing one gives new results new
+    IDs, and an old result still says which rules produced it."""
+    return {"max_transit": {"value": MAX_TRANSIT_HOURS, "unit": "hours"},
+            "max_hemolysis_index": {"value": MAX_HEMOLYSIS_INDEX, "unit": "index"},
+            "comparable_within": {"value": COMPARABLE_WITHIN_YEARS, "unit": "years"},
+            "min_reference_materials": {"value": MIN_REFERENCE_MATERIALS, "unit": "materials"},
+            "rerun_read_from": "first passing well, in delivery order"}

@@ -10,27 +10,37 @@ What each result carries, and why:
   - the age gap and its percentile in the frozen cohort version the model was trained with
   - the plate offset: how far this plate's reference materials read from the baseline delivery
     (D1), as this model sees them. The same 16 materials sit on every plate, so the offset is
-    technical, never biology. Two draws are comparable when their offsets differ by at most
-    1.5 years (comparability.py); a result whose offset is over 1.5 years is low confidence
+    technical, never biology. The report compares two draws only when their offsets are close
+    (report.compare); a result whose own offset is too far from the baseline is low confidence
   - low confidence for slow transit or a hemolysed sample (placeholders until the lab's spec)
   - "not measurable", with no number at all, when the well failed QC
+  - the rules it was scored under and a fingerprint of the scoring code, so it can be
+    reproduced long after either changes. The limits themselves live in rules.py.
 """
 import hashlib
 import json
 import logging
 import time
 
+from pathlib import Path
+
 import numpy as np
 
-from helios import model as models
+from helios import model as models, rules
+from helios.rules import (COMPARABLE_WITHIN_YEARS, MAX_HEMOLYSIS_INDEX, MAX_TRANSIT_HOURS,
+                          MIN_REFERENCE_MATERIALS)
 
 log = logging.getLogger(__name__)
 
-from helios.rules import (COMPARABLE_WITHIN_YEARS as MAX_PLATE_OFFSET, MAX_HEMOLYSIS_INDEX, MAX_TRANSIT_HOURS,
-                          MIN_REFERENCE_MATERIALS as MIN_MATERIALS)
-
 
 BATCH = 1000   # draws per transaction: memory stays flat, and an interrupted backfill resumes
+
+
+def code_fingerprint():
+    """SHA-256 of the code that turns measurements into a result. Recorded on every result, so a
+    result can be traced to the exact code even where there is no git checkout (the container)."""
+    here = Path(__file__).parent
+    return hashlib.sha256(b"".join((here / f).read_bytes() for f in ("scoring.py", "model.py", "rules.py"))).hexdigest()
 
 
 def score(conn, version, batch=BATCH):
@@ -124,7 +134,7 @@ def _plate_offsets(conn, model, baseline):
             shifts.setdefault(plate, []).append(age - baseline_age[material])
     for plate in missing:
         values = shifts.get(plate, [])
-        offset = round(float(np.median(values)), 2) if len(values) >= MIN_MATERIALS else None
+        offset = round(float(np.median(values)), 2) if len(values) >= MIN_REFERENCE_MATERIALS else None
         conn.execute("INSERT INTO results.plate_offset VALUES (%s, %s, %s, %s, %s)",
                      (model.version, plate, "/".join(baseline), offset, len(values)))
 
@@ -152,6 +162,7 @@ def _results(conn, model, baseline, inputs, batch):
     ages = dict(zip(measured, model.predict(_sig(conn, model, measured)))) if measured else {}
 
     results, result_inputs = [], []
+    rule_values, code = rules.recorded(), code_fingerprint()
     for (draw_key, patient, clinic, drawn_at, received_at, hemolysis, chrono, unconfirmed,
          sample_key, lab, delivery, plate, well, passed, offset) in draws:
         reasons = []
@@ -161,7 +172,7 @@ def _results(conn, model, baseline, inputs, batch):
             reasons.append("hemolysed")
         if offset is None:
             reasons.append("plate_reference_materials_missing")
-        elif abs(offset) > MAX_PLATE_OFFSET:
+        elif abs(offset) > COMPARABLE_WITHIN_YEARS:
             reasons.append("plate_reads_unlike_baseline")
 
         bio = low = high = gap = percentile = None
@@ -176,17 +187,19 @@ def _results(conn, model, baseline, inputs, batch):
         source = (lab, delivery)
         rows = inputs[source] + ([] if source == tuple(baseline) else   # D1 is its own baseline
                                  [("reference_baseline", *x[1:]) for x in inputs[tuple(baseline)]])
-        result_id = _result_id(model, patient, drawn_at, f"{lab}/{delivery}", plate, well, rows)
+        result_id = _result_id(model, rule_values, patient, drawn_at, chrono, unconfirmed, f"{lab}/{delivery}",
+                               plate, well, rows)
         results.append((result_id, model.version, draw_key, sample_key, patient, clinic,
                         "measured" if passed else "not_measurable", chrono, bio, low, high, gap, percentile,
-                        model.cohort["cohort_version"], plate, offset, bool(reasons), reasons, unconfirmed))
+                        model.cohort["cohort_version"], plate, offset, bool(reasons), reasons, unconfirmed,
+                        json.dumps(rule_values), code))
         result_inputs += [(result_id, role, bucket, key, version_id) for role, bucket, key, version_id, _ in rows]
 
     # One batched round trip per table (Postgres refuses COPY into tables with row-level
     # security). Each result's inputs arrive in the same transaction, which the database checks
     # at commit (results.require_inputs).
     with conn.cursor() as cur:
-        cur.executemany("INSERT INTO results.result VALUES (" + ", ".join(["%s"] * 19) + ")", results)
+        cur.executemany("INSERT INTO results.result VALUES (" + ", ".join(["%s"] * 21) + ")", results)
         cur.executemany("INSERT INTO results.result_input VALUES (%s, %s, %s, %s, %s)", result_inputs)
     return len(draws)
 
@@ -201,9 +214,11 @@ def _inputs(conn):
     return out
 
 
-def _result_id(model, patient, drawn_at, delivery, plate, well, rows):
-    """A fingerprint of what produced the result, by content rather than storage version ids,
-    so rebuilding from the same files gives the same ID."""
-    basis = json.dumps([model.version, model.sha256, patient, drawn_at.isoformat(), delivery, plate, well,
-                        sorted((role, key, sha) for role, _, key, _, sha in rows)])
+def _result_id(model, rule_values, patient, drawn_at, chrono, unconfirmed, delivery, plate, well, rows):
+    """A fingerprint of what produced the result, by content rather than storage version ids, so
+    rebuilding from the same files under the same rules gives the same ID. The code fingerprint is
+    recorded beside it, not in it: a comment edit shouldn't renumber every result."""
+    basis = json.dumps([model.version, model.sha256, rule_values, patient, drawn_at.isoformat(), float(chrono),
+                        unconfirmed, delivery, plate, well, sorted((role, key, sha) for role, _, key, _, sha in rows)],
+                       sort_keys=True)
     return "res_" + hashlib.sha256(basis.encode()).hexdigest()[:24]

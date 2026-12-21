@@ -109,15 +109,16 @@ def _pin(s3, lab_id, delivery_id, versions):
     return pinned, None, False
 
 
-def _record(conn, lab_id, delivery_id, state, reason, last_object_at, now, rejected_files=None):
+def _record(conn, lab_id, delivery_id, state, reason, last_object_at, now, rejected_files=None, waiting_on=None):
     conn.execute("""
-        INSERT INTO assay.delivery (lab_id, delivery_id, state, reason, last_object_at, rejected_files, changed_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        INSERT INTO assay.delivery (lab_id, delivery_id, state, reason, last_object_at, rejected_files,
+                                    waiting_on, changed_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (lab_id, delivery_id) DO UPDATE
         SET state = EXCLUDED.state, reason = EXCLUDED.reason, last_object_at = EXCLUDED.last_object_at,
             rejected_files = coalesce(EXCLUDED.rejected_files, assay.delivery.rejected_files),
-            changed_at = EXCLUDED.changed_at
-    """, (lab_id, delivery_id, state, reason, last_object_at, rejected_files, now))
+            waiting_on = EXCLUDED.waiting_on, changed_at = EXCLUDED.changed_at
+    """, (lab_id, delivery_id, state, reason, last_object_at, rejected_files, waiting_on, now))
 
 
 @dataclass
@@ -145,12 +146,14 @@ def deliveries(conn):
     return out
 
 
-def sweep(s3, conn, now, on_complete, quiet=QUIET_PERIOD):
-    """Look at the lab's bucket once. Hand each newly complete delivery to on_complete(pinned, conn)."""
-    known = {(r[0], r[1]): (r[2], r[3]) for r in conn.execute(
-        "SELECT lab_id, delivery_id, state, rejected_files FROM assay.delivery")}
+def sweep(s3, conn, now, on_complete, quiet=QUIET_PERIOD, depends_on=lambda conn: ""):
+    """Look at the lab's bucket once. Hand each newly complete delivery to on_complete(pinned, conn).
+    depends_on(conn) fingerprints what ingest may be waiting for (the clinic files): a delivery
+    ingest found not ready is tried again only when its files or that fingerprint change."""
+    known = {(r[0], r[1]): r[2:] for r in conn.execute(
+        "SELECT lab_id, delivery_id, state, reason, rejected_files, waiting_on FROM assay.delivery")}
     for (lab_id, delivery_id), versions in _versions(s3).items():
-        state, rejected_files = known.get((lab_id, delivery_id), (None, None))
+        state, old_reason, rejected_files, waiting_on = known.get((lab_id, delivery_id), (None,) * 4)
         if state == "landed":
             continue
         last_object_at = max(v["LastModified"] for v in versions)
@@ -158,13 +161,23 @@ def sweep(s3, conn, now, on_complete, quiet=QUIET_PERIOD):
         if pinned and pinned.fingerprint() == rejected_files:
             continue   # ingest already rejected exactly these files; a person has to act
         if pinned:
+            tried_with = hashlib.sha256(f"{pinned.fingerprint()}|{depends_on(conn)}".encode()).hexdigest()
+            if tried_with == waiting_on:
+                # Ingest said not ready, and nothing it waits on has arrived since: don't ingest
+                # again, only fail it once the quiet period has passed.
+                if state == "waiting" and now - last_object_at > quiet:
+                    with conn.transaction():
+                        _record(conn, lab_id, delivery_id, "failed", old_reason, last_object_at, now,
+                                waiting_on=waiting_on)
+                continue
             try:
                 _land(conn, pinned, last_object_at, now, on_complete)
                 log.info("delivery %s/%s landed", lab_id, delivery_id)
             except DeliveryNotReady as e:
                 with conn.transaction():
                     state = "failed" if now - last_object_at > quiet else "waiting"
-                    _record(conn, lab_id, delivery_id, state, f"not ready: {e}", last_object_at, now)
+                    _record(conn, lab_id, delivery_id, state, f"not ready: {e}", last_object_at, now,
+                            waiting_on=tried_with)
             except Exception as e:
                 # Rolled back, so nothing half-landed. Only our own rejection messages are
                 # shown: any other error's message could quote a row of the data.
