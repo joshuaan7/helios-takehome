@@ -10,5 +10,6 @@ Times are EST. Claude adds an entry whenever Joshua says he's starting, stopping
 | 2026-12-20 | 23:39 | 23:50 | 11 | Step 5 (write-up: README.md, DESIGN.md), resumed after a context handoff. Row closed at the step-5 commit; extend it if work continues |
 | 2026-12-20/21 | 23:50 | 00:45 | 55 | Step 6: code review (two reviewers, brief and our documents), all fixes, the saturation guard; grilling on the four must-pass areas (10 questions) and the lab-correction fix it found. No break; open-ended, extend if work continues |
 | 2026-12-21 | 10:40 | 11:03 | 23 | Step 6 round 2: grilling on the interview topics (deletion requests, migrations under load, the lab's bucket) and DESIGN.md |
+| 2026-12-21 | 11:03 | 11:23 | 20 | Demo prep: verified `docker compose up --build` end to end after the day's changes, tested every demo command, wrote notes/DEMO.md (local) |
 
-**Total so far:** 302 minutes (5h02m)
+**Total so far:** 322 minutes (5h22m)
