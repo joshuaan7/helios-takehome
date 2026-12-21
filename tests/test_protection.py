@@ -87,5 +87,26 @@ def test_a_rebuild_keeps_the_audit_log(clinic, conn):
 
 def test_no_application_user_can_read_the_audit_log(conn):
     for user in ("ingest", "model", "api"):
-        with db.connect(user) as c, pytest.raises(psycopg.errors.InsufficientPrivilege):
-            c.execute("SELECT * FROM audit.access_log")
+        for table in ("access_log", "file_read"):
+            with db.connect(user) as c, pytest.raises(psycopg.errors.InsufficientPrivilege):
+                c.execute(f"SELECT * FROM audit.{table}")
+
+
+def test_every_raw_clinic_file_read_is_recorded_and_nothing_is_read_twice(clinic, conn):
+    """The raw clinic files hold names, birth dates and notes, so reading one is a read of
+    identifying details too: recorded before the read, and done once per file version."""
+    from helios import clinic_ingest, storage_setup
+    with db.connect("admin") as admin:
+        before = admin.execute("SELECT coalesce(max(id), 0) FROM audit.file_read").fetchone()[0]
+    s3 = storage_setup.s3("pipeline")
+    clinic_ingest.sync(s3, conn)
+    clinic_ingest.sync(s3, conn)                      # nothing new: nothing read again
+    with db.connect("admin") as admin:
+        rows = admin.execute("SELECT actor, db_user, key, purpose FROM audit.file_read WHERE id > %s",
+                             (before,)).fetchall()
+        assert sorted(r[2] for r in rows) == ["observations.ndjson", "orders.csv", "questionnaire.csv"]
+        assert all(r[0] == "clinic_ingest" and r[1] == "helios_ingest" and r[3] for r in rows)
+        for change in ("UPDATE audit.file_read SET purpose = 'nothing'", "DELETE FROM audit.file_read",
+                       "TRUNCATE audit.file_read"):
+            with pytest.raises(psycopg.errors.RaiseException):
+                admin.execute(change)

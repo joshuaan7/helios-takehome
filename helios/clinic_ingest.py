@@ -25,14 +25,22 @@ EHR = (config.BUCKETS["ehr"], "observations.ndjson")
 EHR_AGE = "30525-0"   # LOINC: Age
 
 
-def _latest(s3, bucket, key):
-    """(version_id, bytes) of the newest version, or None if the object hasn't arrived."""
+def _newest_version(s3, bucket, key):
+    """The newest version id, or None if the object hasn't arrived. Reads no content."""
     try:
-        head = s3.head_object(Bucket=bucket, Key=key)
+        return s3.head_object(Bucket=bucket, Key=key)["VersionId"]
     except ClientError:
         return None
-    body = s3.get_object(Bucket=bucket, Key=key, VersionId=head["VersionId"])["Body"].read()
-    return head["VersionId"], body
+
+
+def _read(s3, conn, bucket, key, version_id):
+    """Read one version of a raw clinic file. These files hold identifying details for many
+    patients, so the read is recorded (who, which object, when, why) before it happens."""
+    with conn.transaction():
+        conn.execute("SELECT audit.record_file_read(%s, %s, %s, %s, %s)",
+                     ("clinic_ingest", "load a new clinic file version into the vault and registry",
+                      bucket, key, version_id))
+    return s3.get_object(Bucket=bucket, Key=key, VersionId=version_id)["Body"].read()
 
 
 def _loaded(conn, bucket, key, version_id):
@@ -44,12 +52,12 @@ def sync(s3, conn):
     """Load any clinic file whose newest version hasn't been loaded. Orders first: a patient
     exists only once a clinic has ordered for them. Safe to run again: nothing changes."""
     for bucket, key in (ORDERS, QUESTIONNAIRE, EHR):
-        got = _latest(s3, bucket, key)
-        if got is None or _loaded(conn, bucket, key, got[0]):
-            continue
+        version_id = _newest_version(s3, bucket, key)
+        if version_id is None or _loaded(conn, bucket, key, version_id):
+            continue   # nothing new: nothing is read
         if (bucket, key) != ORDERS and not _loaded_any(conn, *ORDERS):
             continue   # wait for orders
-        version_id, body = got
+        body = _read(s3, conn, bucket, key, version_id)
         with conn.transaction():
             {ORDERS: _orders, QUESTIONNAIRE: _questionnaire, EHR: _ehr}[(bucket, key)](conn, body, bucket, key, version_id)
             conn.execute("INSERT INTO assay.clinic_source (bucket, key, version_id) VALUES (%s, %s, %s)",

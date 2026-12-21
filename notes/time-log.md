@@ -11,5 +11,6 @@ Times are EST. Claude adds an entry whenever Joshua says he's starting, stopping
 | 2026-12-20/21 | 23:50 | 00:45 | 55 | Step 6: code review (two reviewers, brief and our documents), all fixes, the saturation guard; grilling on the four must-pass areas (10 questions) and the lab-correction fix it found. No break; open-ended, extend if work continues |
 | 2026-12-21 | 10:40 | 11:03 | 23 | Step 6 round 2: grilling on the interview topics (deletion requests, migrations under load, the lab's bucket) and DESIGN.md |
 | 2026-12-21 | 11:03 | 11:23 | 20 | Demo prep: verified `docker compose up --build` end to end after the day's changes, tested every demo command, wrote notes/DEMO.md (local) |
+| 2026-12-21 | 15:51 | 17:02 | 71 | Back from a break (11:23 to 15:51): demo cheat sheet moved to PowerShell, a paced demo script (local); final check against the brief by a reviewer; fixes it found (raw clinic file reads logged and done once per version, the demo keeps sweeping, wording); 50 tests; demo re-verified |
 
-**Total so far:** 322 minutes (5h22m)
+**Total so far:** 393 minutes (6h33m)

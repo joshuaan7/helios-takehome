@@ -2,7 +2,7 @@
 
 A thin slice from the lab's bucket to a clinic's API. Deliveries land on their own, are checked complete, are stored once, are scored by a frozen age model, and are served to the clinic that ordered them and to no one else.
 
-**Time spent:** about 5 hours, including a final code review and rehearsal, logged in [notes/time-log.md](notes/time-log.md).
+**Time spent:** about 6.5 hours, including a final code review and rehearsal, logged in [notes/time-log.md](notes/time-log.md).
 
 ## Run it
 
@@ -22,7 +22,7 @@ key() { grep -o "\"$1\": *\"[^\"]*\"" .state/clinic-keys.json | cut -d'"' -f4; }
 
 | # | Command | What it shows |
 |---|---|---|
-| 1 | `docker compose exec app python -m helios status` | Every delivery and why any failed: **D3 failed, "samples.csv declared in the manifest, not arrived"**, with zero rows landed. Two questionnaires wait for an order |
+| 1 | `docker compose exec app python -m helios status` | Every delivery and why any failed: **D3 failed, "samples.csv declared in the manifest, not arrived"**; required test 2 checks it left zero rows. Two questionnaires wait for an order |
 | 2 | `curl -H "X-Clinic-Key: $(key C-014)" localhost:8000/patients/PT-1014/report` | **A real change.** Under `comparisons`: verdict `change`, plate offsets 0.09 and -0.29 years, the gap moved 6.3 years |
 | 3 | `curl -H "X-Clinic-Key: $(key C-031)" localhost:8000/patients/PT-1026/report` | **A look-alike that isn't biology.** Verdict `not_comparable`: draw 2's plate (P2-A) reads 6.08 years off, so `age_gap_change` is `null` and there is no number to draw a trend line from |
 | 4 | `curl -i -H "X-Clinic-Key: $(key C-014)" localhost:8000/patients/PT-1026/report` and the same for `PT-9999` | **Clinics can't see each other.** Another clinic's patient and a made-up one get the same 404, byte for byte. With no key: 401 |
@@ -36,7 +36,7 @@ On the host (Python 3.11, `pip install -r requirements.txt`, with `docker compos
 
 | Command | What it does |
 |---|---|
-| `python -m pytest -q tests/` | 49 tests, about 80 s. They wipe the buckets and the database |
+| `python -m pytest -q tests/` | 50 tests, about 85 s. They wipe the buckets and the database |
 | `python -m helios pipeline` | Set up, land and ingest, then stop. Fast: `HELIOS_LAND_GAP=0 HELIOS_QUIET_SECONDS=2` |
 | `python -m helios status` | Every delivery and why any failed: where a person looks first |
 | `python -m helios rebuild` | Drop every derived table and rebuild it from the buckets |
@@ -49,7 +49,7 @@ On the host (Python 3.11, `pip install -r requirements.txt`, with `docker compos
 
 Python, Postgres and an S3 stand-in, nothing else. Postgres because the exercise centres on the database: partitioning, constraints, row-level security, triggers and per-user grants let the database itself make things impossible, instead of the code promising to be careful. The S3 stand-in is moto, not MinIO: MinIO no longer publishes images, and moto enforces real AWS IAM policies, so the lab's write-only policy is the JSON production would use and a test proves it.
 
-The map of modules, the identity wall and clinic isolation are in [docs/architecture.md](docs/architecture.md); terms in [GLOSSARY.md](GLOSSARY.md); hard-to-reverse choices in [docs/adr/](docs/adr/); 34 smaller choices, each with its reason, in [notes/small-decisions.md](notes/small-decisions.md). In short:
+The map of modules, the identity wall and clinic isolation are in [docs/architecture.md](docs/architecture.md); terms in [GLOSSARY.md](GLOSSARY.md); hard-to-reverse choices in [docs/adr/](docs/adr/); 35 smaller choices, each with its reason, in [notes/small-decisions.md](notes/small-decisions.md). In short:
 
 1. **Landing** sweeps the lab's bucket, decides when a delivery is complete (note 3 below), pins the exact object version of every file, and hands it to ingest once.
 2. **Ingest** lands a delivery in one transaction or not at all. The 2,007-column file becomes one row per well, analyte and unit. **pgML is canonical** (what a clinic reads, with its limits); **SIG is kept beside it**, because it is present in every passing well, tells "below the limit" from "not measured", and is the model's input. A blank pgML carries its reason (`below_llod` or `failed_well`), and the database refuses a blank without one. Values above the ULOD and SIG within 5% of `sig_max_4pl` are flagged. Clinic files are split: identifying details go encrypted into the identity store, everything else into the registry.
@@ -74,7 +74,7 @@ The map of modules, the identity wall and clinic isolation are in [docs/architec
 | A result changing after it's issued | Triggers refuse UPDATE, DELETE and TRUNCATE on results, even for the table's owner |
 | A blank with no reason | A CHECK constraint |
 
-**Write speed.** Ingest bulk-loads with COPY at about **150,000 rows/s** per delivery on a laptop; the 50M-row test loads at about **500,000 rows/s** with both indexes live. At 100,000 patients x 2,000 measurements x 3 draws a year, 600M rows a year is about **20 rows/s on average**. Deliveries arrive in bursts, but a whole year's rows would load in under an hour at the measured rate, so writes are not the constraint; reads as the table grows are (DESIGN.md).
+**Write speed.** Ingest's bulk load (the COPY step, timed on its own) runs at about **150,000 rows/s** on a laptop, and a whole delivery of 184,000 rows, parsing included, lands in about 2 seconds; the 50M-row test loads at about **500,000 rows/s** with both indexes live. At 100,000 patients x 2,000 measurements x 3 draws a year, 600M rows a year is about **20 rows/s on average**. Deliveries arrive in bursts, but a whole year's rows would load in under an hour at the measured rate, so writes are not the constraint; reads as the table grows are (DESIGN.md).
 
 ## The model and its held-out error
 
@@ -109,7 +109,7 @@ The map of modules, the identity wall and clinic isolation are in [docs/architec
 |---|---|
 | Model, scoring or API code reading identifying details | They run as database users with no permission on the identity schema (a test logs in as each one). The values are ciphertext anyway, with per-patient keys from a key service they never get. Only age at draw crosses the wall, computed once at ingest |
 | Free text leaking into logs, errors or responses | Identifying values are wrapped from parsing in a type that prints `<redacted>`. Failure reasons name files, columns and counts, never values; any other crash records only the error's type. The brief's PHI test checks stdout, stderr and log files after a full run |
-| An unrecorded read | No user can read identity tables directly, not even ingest. The only door is one database function that returns one field's encrypted values and writes who, what, when and why to the audit log in the same step. The log is insert-only (updates and deletes revoked and blocked by a trigger), in its own schema that rebuilds never drop |
+| An unrecorded read | No user can read identity tables directly, not even ingest. The only door is one database function that returns one field's encrypted values and writes who, what, when and why to the audit log in the same step. The raw clinic files hold identifying details too, so each read of one is also recorded (who, which file version, when, why) before it happens, and each version is read once, not on every sweep. Both logs are insert-only (updates and deletes revoked and blocked by a trigger), in their own schema that rebuilds never drop |
 | One clinic seeing another's patients, even through a buggy endpoint | Row-level security tied to the clinic's **secret key**, not a clinic ID: the database hashes the key and filters every row. A query with no clinic filter still sees one clinic, and buggy code can't claim another clinic without its secret. Another clinic's patient and a made-up one get the same 404, byte for byte |
 | The lab doing more than delivering | Its key can only put new objects under `LAB-01/`: no reading, listing, deleting. Versioning keeps the original if it overwrites. Our pipeline reads with a separate key that can change nothing |
 | Holding data no clinic sent us | Questionnaires with no order (PT-1300, PT-1301) are not copied in; a list shows only that they are waiting |
@@ -126,7 +126,7 @@ Why the order: every patient has one; it is an exact date; it is the test requis
 
 **Noticing:** a sweep lists the bucket's object versions every few seconds. Nobody at Helios does anything. Production would add S3 event notifications for speed and keep the sweep as the safety net, since notifications can be lost.
 
-**Complete** means the newest manifest and every file it lists have arrived, each matching its declared size and SHA-256 (the manifest's hex compared to the checksum S3 stored at upload). Then it lands at once, pinned to the first matching version of each file, so D1's byte-identical second upload changes nothing, and D2 overtaking D1 doesn't matter. A file that doesn't match its fingerprint fails the delivery at once. An incomplete delivery waits and fails after a **quiet period** (no new file for 2 hours), so a slow delivery still making progress isn't failed and a silent one is caught within hours. D3 fails as "samples.csv declared in the manifest, not arrived". Failed is not final: if the file turns up, the next sweep lands it. A delivery ingest rejects fails once, in a rolled-back transaction, and is never retried with the same files. One that names a patient with no order yet waits under the same quiet period, and is tried again only when its own files or a clinic file change, never on every sweep. A landed delivery is final: if the lab later uploads a file into it that differs from what landed (a correction, say), it is never applied, because results are records, but the delivery's status names the file for a person to act on, so a correction is never silently ignored either. `python -m helios status` shows every delivery and why.
+**Complete** means the newest manifest and every file it lists have arrived, each matching its declared size and SHA-256 (the manifest's hex compared to the checksum S3 stored at upload). Then it lands at once, pinned to the first matching version of each file, so D1's byte-identical second upload changes nothing, and D2 overtaking D1 doesn't matter. A file that doesn't match its fingerprint fails the delivery at once. An incomplete delivery waits and fails after a **quiet period** (no new file for 2 hours; 20 seconds in the demo), so a slow delivery still making progress isn't failed and a silent one is caught within hours. D3 fails as "samples.csv declared in the manifest, not arrived". Failed is not final: if the file turns up, the next sweep lands it (the demo keeps sweeping while it serves the API). A delivery ingest rejects fails once, in a rolled-back transaction, and is never retried with the same files. One that names a patient with no order yet waits under the same quiet period, and is tried again only when its own files or a clinic file change, never on every sweep. A landed delivery is final: if the lab later uploads a file into it that differs from what landed (a correction, say), it is never applied, because results are records, but the delivery's status names the file for a person to act on, so a correction is never silently ignored either. `python -m helios status` shows every delivery and why.
 
 **What we'd ask the lab:**
 1. **Sign the manifest**, with a key separate from their upload credentials. This is the ask that matters most: the manifest's sizes and SHA-256s are written by whoever uploads it, so today anyone holding the lab's upload key could make a delivery that looks complete and correct, naming real patient references, or slip a newer manifest and altered files into a delivery still arriving. Signing makes upload access alone not enough to create a delivery.
@@ -148,6 +148,7 @@ Why the order: every patient has one; it is an exact date; it is the test requis
 | Audit log hash chaining | Insert-only by grants and a trigger; a database admin could still alter it, which chaining plus write-once storage would expose |
 | S3 event notifications | A polling sweep every few seconds; production keeps it as the safety net |
 | OAuth, mutual TLS, rate limiting | Not evaluated; a hashed per-clinic key stands in |
+| Each job holding only its own credentials | Locally, ingest, scoring and the API run in one process that holds every database password, the local key service's master key and the read-everything S3 key, so model code *could* log in as ingest. The database wall holds per login (the model's and API's users can't reach identity data, tested), but separating the credentials is the production half: each job runs as its own service with only its own secret (a secrets manager, an IAM role), and only ingest's role may call the key service to decrypt. The first thing I'd change |
 | Bounce to sender for unmatched questionnaires | The questionnaire file names no clinic. The has-an-order check is one function, so production can run it at upload |
 | A command for a named person to read identity data, and a deletion-request command | Designed for (one more database user with the same single audited grant; per-patient keys make deletion a key deletion) but not built. Today only ingest reads identity data, to compute age at draw. A deletion request comes through the clinic (we are its business associate); identity goes at once by deleting the patient's key, while lab records stay for their retention period (CLIA, 42 CFR 493.1105), keyed by a reference that then leads nowhere |
 | Expiring raw clinic files | `orders.csv` and the questionnaire keep every patient's name in readable text, and one row of a shared file can't be crypto-shredded, so today a deletion can't reach them. Expiring them after ingest would fix that but break the brief's "every derived table rebuilds from the bucket": the identity store is rebuilt from them. Production would rebuild identity from the vault's own backups and expire the raw files; locally, moto stores lifecycle rules but never runs them |

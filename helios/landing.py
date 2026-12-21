@@ -8,9 +8,8 @@ import base64
 import hashlib
 import json
 import logging
-import time
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 from helios import config
 
@@ -230,19 +229,6 @@ def _land(conn, pinned, last_object_at, now, on_complete):
                 VALUES (%s, %s, %s, %s, %s, %s, %s)
             """, (pinned.lab_id, pinned.delivery_id, BUCKET, v.key, v.version_id, v.sha256, v.bytes))
         on_complete(pinned, conn)
-
-
-def watch(s3, conn, on_complete, quiet=QUIET_PERIOD, every=5, stop=lambda states: False):
-    """Sweep forever, every few seconds: how deliveries are picked up with nobody involved.
-    stop(states) ends the loop, given every delivery's state (used by the demo).
-
-    Production would also subscribe to S3 event notifications for speed, and keep this
-    sweep as the safety net, since notifications can be lost."""
-    while True:
-        sweep(s3, conn, datetime.now(timezone.utc), on_complete, quiet)
-        if stop([d.state for d in deliveries(conn)]):
-            return
-        time.sleep(every)
 
 
 def pinned(s3, conn, lab_id, delivery_id):

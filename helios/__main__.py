@@ -16,6 +16,7 @@ import logging
 import os
 import subprocess
 import sys
+import threading
 from datetime import timedelta
 
 from helios import config, db, landing, model, pipeline, storage_setup
@@ -122,7 +123,11 @@ def payloads():
 
 
 def demo():
+    """Everything, then serve, while the sweep keeps running: a delivery that lands later, or
+    D3's missing file if it ever turns up, is still picked up with nobody involved."""
     run_pipeline()
+    quiet = timedelta(seconds=float(os.environ.get("HELIOS_QUIET_SECONDS", "20")))
+    threading.Thread(target=pipeline.watch, kwargs={"quiet": quiet, "every": 5}, daemon=True).start()
     serve()
 
 

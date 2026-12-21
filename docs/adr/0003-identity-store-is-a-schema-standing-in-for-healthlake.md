@@ -1,6 +1,6 @@
 # The identity store is a schema behind one module, standing in for a dedicated PHI store
 
-The industry pattern is a dedicated store for identifying details (AWS HealthLake, Google Cloud Healthcare API, or a data privacy vault), reached only through its permission-checked, logged API, while the rest of the system holds opaque patient references. The build can't use a cloud account, so the identity store is a Postgres schema in the same database, reached only through one module with three functions (`register`, `age_at_draw`, `reveal`). The model, scoring and API run as a database user with no permission on that schema, identifying values are encrypted with per-patient keys from a local stand-in for AWS KMS, and every `reveal` is written to an insert-only audit log with who, what, when and why.
+The industry pattern is a dedicated store for identifying details (AWS HealthLake, Google Cloud Healthcare API, or a data privacy vault), reached only through its permission-checked, logged API, while the rest of the system holds opaque patient references. The build can't use a cloud account, so the identity store is a Postgres schema in the same database, reached only through one module with three functions (`store`, `read`, `age_at_draw` in `vault.py`). The model, scoring and API run as a database user with no permission on that schema, identifying values are encrypted with per-patient keys from a local stand-in for AWS KMS, and every `reveal` is written to an insert-only audit log with who, what, when and why.
 
 ## Considered options
 
