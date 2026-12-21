@@ -10,15 +10,27 @@ A thin slice from the lab's bucket to a clinic's API. Deliveries land on their o
 docker compose up --build
 ```
 
-That one command starts Postgres 17 and an S3 stand-in, runs the data's own `land.py`, picks up the deliveries, scores every draw with age-v1, runs the age-v2 backfill, and serves the API on port 8000. It trains nothing: both models are the frozen files in `models/`, so every run scores with exactly the same model (`python -m helios train` makes a new version). It needs no cloud account. Each clinic's key is written to `.state/clinic-keys.json`:
+That one command starts Postgres 17 and an S3 stand-in, runs the data's own `land.py`, picks up the deliveries, scores every draw with age-v1, runs the age-v2 backfill, and serves the API on port 8000. It trains nothing: both models are the frozen files in `models/`, so every run scores with exactly the same model (`python -m helios train` makes a new version). It needs no cloud account.
+
+### What to look at
+
+When the log says `clinic API on http://localhost:8000` (about 2 minutes after the first build), try these in a second terminal. They need only Docker and curl. Each clinic's key is in `.state/clinic-keys.json`; this reads one:
 
 ```
-KEY=$(python -c "import json;print(json.load(open('.state/clinic-keys.json'))['C-014'])")
-curl -H "X-Clinic-Key: $KEY" localhost:8000/patients/PT-1014/report
-curl -H "X-Clinic-Key: $KEY" "localhost:8000/patients/PT-1014/report?model=age-v2"
-curl -H "X-Clinic-Key: $KEY" localhost:8000/results/res_8dd17ac3c58bc689bcffb29e
-curl -H "X-Clinic-Key: $KEY" localhost:8000/patients/PT-1026/report   # C-031's patient: 404, same as a made-up ref
+key() { grep -o "\"$1\": *\"[^\"]*\"" .state/clinic-keys.json | cut -d'"' -f4; }
 ```
+
+| # | Command | What it shows |
+|---|---|---|
+| 1 | `docker compose exec app python -m helios status` | Every delivery and why any failed: **D3 failed, "samples.csv declared in the manifest, not arrived"**, with zero rows landed. Two questionnaires wait for an order |
+| 2 | `curl -H "X-Clinic-Key: $(key C-014)" localhost:8000/patients/PT-1014/report` | **A real change.** Under `comparisons`: verdict `change`, plate offsets 0.09 and -0.29 years, the gap moved 6.3 years |
+| 3 | `curl -H "X-Clinic-Key: $(key C-031)" localhost:8000/patients/PT-1026/report` | **A look-alike that isn't biology.** Verdict `not_comparable`: draw 2's plate (P2-A) reads 6.08 years off, so `age_gap_change` is `null` and there is no number to draw a trend line from |
+| 4 | `curl -i -H "X-Clinic-Key: $(key C-014)" localhost:8000/patients/PT-1026/report` and the same for `PT-9999` | **Clinics can't see each other.** Another clinic's patient and a made-up one get the same 404, byte for byte. With no key: 401 |
+| 5 | `curl -H "X-Clinic-Key: $(key C-014)" localhost:8000/results/res_8dd17ac3c58bc689bcffb29e` | **One result and where it came from.** `provenance`: the model file's fingerprint, the cohort version, every source object's S3 version and SHA-256, the clinic file versions the age came from, the rules and a fingerprint of the scoring code |
+| 6 | `curl -H "X-Clinic-Key: $(key C-014)" "localhost:8000/patients/PT-1014/report?model=age-v2"` | **v2 beside v1.** Same draws, its own result IDs; every v1 result unchanged |
+| 7 | `docker compose exec app python -m helios check` | **Who can reach what.** The model and API database users get "permission denied" on identity data |
+
+Opening `http://localhost:8000/` in a browser gives 404 on purpose: there is no UI, every request needs a clinic key in a header, and the API's self-describing docs page is turned off. On Windows PowerShell, type `curl.exe` (plain `curl` is a different command) and read a key with `(Get-Content .state/clinic-keys.json | ConvertFrom-Json).'C-014'`.
 
 On the host (Python 3.11, `pip install -r requirements.txt`, with `docker compose up -d postgres s3`):
 
