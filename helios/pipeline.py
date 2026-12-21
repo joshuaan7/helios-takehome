@@ -20,11 +20,25 @@ def setup_logging():
                         handlers=[logging.StreamHandler(), logging.FileHandler(logs / "helios.log")], force=True)
 
 
+# One sweep at a time, across every process: Postgres advisory lock number (any fixed number).
+SWEEP_LOCK = 7_301_001
+
+
 def sweep_once(conn, now=None, quiet=landing.QUIET_PERIOD):
-    s3 = storage_setup.s3("pipeline")
-    clinic_ingest.sync(s3, conn)
-    landing.sweep(s3, conn, now or datetime.now(timezone.utc),
-                  lambda pinned, c: ingest.ingest_delivery(s3, pinned, c), quiet, clinic_ingest.fingerprint)
+    """Load new clinic files, then land every newly complete delivery. Returns False, doing
+    nothing, when another sweep is running: two racing on one delivery can't load it twice, but
+    the loser would take the clash for a crash and mark the landed delivery failed."""
+    if not conn.execute("SELECT pg_try_advisory_lock(%s)", (SWEEP_LOCK,)).fetchone()[0]:
+        log.info("another sweep is running; skipping this one")
+        return False
+    try:
+        s3 = storage_setup.s3("pipeline")
+        clinic_ingest.sync(s3, conn)
+        landing.sweep(s3, conn, now or datetime.now(timezone.utc),
+                      lambda pinned, c: ingest.ingest_delivery(s3, pinned, c), quiet, clinic_ingest.fingerprint)
+        return True
+    finally:
+        conn.execute("SELECT pg_advisory_unlock(%s)", (SWEEP_LOCK,))
 
 
 def watch(quiet=landing.QUIET_PERIOD, every=5, stop=lambda states: False):

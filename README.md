@@ -36,7 +36,7 @@ On the host (Python 3.11, `pip install -r requirements.txt`, with `docker compos
 
 | Command | What it does |
 |---|---|
-| `python -m pytest -q tests/` | 50 tests, about 85 s. They wipe the buckets and the database |
+| `python -m pytest -q tests/` | 51 tests, about 95 s. They wipe the buckets and the database |
 | `python -m helios pipeline` | Set up, land and ingest, then stop. Fast: `HELIOS_LAND_GAP=0 HELIOS_QUIET_SECONDS=2` |
 | `python -m helios status` | Every delivery and why any failed: where a person looks first |
 | `python -m helios rebuild` | Drop every derived table and rebuild it from the buckets |
@@ -49,7 +49,7 @@ On the host (Python 3.11, `pip install -r requirements.txt`, with `docker compos
 
 Python, Postgres and an S3 stand-in, nothing else. Postgres because the exercise centres on the database: partitioning, constraints, row-level security, triggers and per-user grants let the database itself make things impossible, instead of the code promising to be careful. The S3 stand-in is moto, not MinIO: MinIO no longer publishes images, and moto enforces real AWS IAM policies, so the lab's write-only policy is the JSON production would use and a test proves it.
 
-The map of modules, the identity wall and clinic isolation are in [docs/architecture.md](docs/architecture.md); terms in [GLOSSARY.md](GLOSSARY.md); hard-to-reverse choices in [docs/adr/](docs/adr/); 36 smaller choices, each with its reason, in [notes/small-decisions.md](notes/small-decisions.md). In short:
+The map of modules, the identity wall and clinic isolation are in [docs/architecture.md](docs/architecture.md); terms in [GLOSSARY.md](GLOSSARY.md); hard-to-reverse choices in [docs/adr/](docs/adr/); 37 smaller choices, each with its reason, in [notes/small-decisions.md](notes/small-decisions.md). In short:
 
 1. **Landing** sweeps the lab's bucket, decides when a delivery is complete (note 3 below), pins the exact object version of every file, and hands it to ingest once.
 2. **Ingest** lands a delivery in one transaction or not at all. The 2,007-column file becomes one row per well, analyte and unit. **pgML is canonical** (what a clinic reads, with its limits); **SIG is kept beside it**, because it is present in every passing well, tells "below the limit" from "not measured", and is the model's input. A blank pgML carries its reason (`below_llod` or `failed_well`), and the database refuses a blank without one. Values above the ULOD and SIG within 5% of `sig_max_4pl` are flagged. Clinic files are split: identifying details go encrypted into the identity store, everything else into the registry.
@@ -133,7 +133,7 @@ Why the order: every patient has one; it is an exact date; it is the test requis
 
 ### 3. Noticing a delivery, deciding it is complete, and what we'd ask the lab
 
-**Noticing:** a sweep lists the bucket's object versions every few seconds; nobody at Helios does anything. Production would add S3 event notifications for speed and keep the sweep as the safety net, since notifications can be lost.
+**Noticing:** a sweep lists the bucket's object versions every few seconds; nobody at Helios does anything. Only one sweep runs at a time (a database lock), so two workers can't race on a delivery. Production would add S3 event notifications for speed and keep the sweep as the safety net, since notifications can be lost.
 
 **Complete** means the newest manifest and every file it lists have arrived, each matching its declared size and SHA-256 (the manifest's hex compared to the checksum S3 stored at upload). Then:
 - **It lands at once,** pinned to the first matching version of each file, so D1's byte-identical second upload changes nothing and D2 overtaking D1 doesn't matter.

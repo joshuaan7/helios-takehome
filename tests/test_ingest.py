@@ -56,6 +56,21 @@ def test_the_truncated_delivery_leaves_zero_rows(clinic, lab, conn):
     assert rows_for(conn, "D3") == {"source_object": 0, "plate": 0, "sample": 0, "measurement": 0}
 
 
+def test_only_one_sweep_runs_at_a_time(clinic, lab, conn):
+    """Two sweeps racing on one delivery can't load it twice (its keys stop the second copy), but
+    the loser used to take that error for a crash and mark the landed delivery failed. A sweep
+    that finds another one running skips its turn."""
+    lab("D1")
+    with db.connect("ingest") as other:
+        other.execute("SELECT pg_advisory_lock(%s)", (pipeline.SWEEP_LOCK,))   # another sweep is mid-run
+        assert pipeline.sweep_once(conn) is False
+        assert landing.deliveries(conn) == []
+        other.execute("SELECT pg_advisory_unlock(%s)", (pipeline.SWEEP_LOCK,))
+    assert pipeline.sweep_once(conn) is True
+    (d1,) = landing.deliveries(conn)
+    assert d1.state == "landed"
+
+
 def test_a_malformed_delivery_fails_whole_and_leaves_zero_rows(clinic, lab, conn):
     """Its fingerprints match, so it lands, but results.csv is missing a column: ingest rejects
     it after writing part of it, and the rollback takes everything with it."""
