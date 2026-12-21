@@ -6,6 +6,6 @@ Times are EST. Claude adds an entry whenever Joshua says he's starting, stopping
 |---|---|---|---|---|
 | 2026-12-20 | ~14:50 | 16:04 | 74 | Read the brief and DATA.md, profiled the data, quick model to size the plate effect, date-of-birth research, glossary and ADRs, architecture, build plan (to 15:55); step 0 scaffold (15:55 to 16:04). Start estimated from the first scratch file, 14:54 |
 | 2026-12-20 | 21:14 | 22:07 | 53 | Steps 1 and 2 (landing; ingest, storage, identity wall). Ended at a context handoff, no break |
-| 2026-12-20 | 22:11 | | | Step 3 (age model), new session |
+| 2026-12-20 | 22:11 | 23:37 | 86 | Steps 3 and 4 (age model, v2 and backfill; clinic API), architecture review and 50M-row measurement. Ended at a context handoff, no break |
 
-**Total so far:** 127 minutes (2h07m)
+**Total so far:** 213 minutes (3h33m)
